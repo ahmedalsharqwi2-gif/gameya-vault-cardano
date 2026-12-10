@@ -94,9 +94,34 @@ async function send(
   address: string,
 ): Promise<string> {
   await built.sign({ signers: wallets });
+  const shaped = built as unknown as { signedTx?: string; tx?: string; exUnits?: unknown };
+  const signedHex = shaped.signedTx ?? shaped.tx;
   await withDeadline("submit", 120_000, built.submit());
   await waitForTx(provider, built.txHash, address);
-  console.log("CONFIRMED", built.txHash, "bytes", built.txHex ? built.txHex.length / 2 : "n/a");
+  console.log(
+    "CONFIRMED",
+    built.txHash,
+    "bytes",
+    signedHex ? signedHex.length / 2 : "n/a",
+    "fee",
+    built.fee,
+    "exunits",
+    JSON.stringify(shaped.exUnits, (_key: string, value: unknown) =>
+      typeof value === "bigint" ? value.toString() : value,
+    ),
+  );
+  // Execution units come from the ledger, not from the builder's estimate.
+  try {
+    const base = indexerUrl.replace(/\/+$/, "");
+    const response = await fetch(`${base}/txs/${built.txHash}/redeemers`);
+    const rows = ((await response.json()) as { unit_mem: string; unit_steps: string }[]) ?? [];
+    if (!Array.isArray(rows)) throw new Error("redeemers response was not a list");
+    const mem = rows.reduce((total, row) => total + Number(row.unit_mem), 0);
+    const steps = rows.reduce((total, row) => total + Number(row.unit_steps), 0);
+    console.log("UNITS", built.txHash, "redeemers", rows.length, "mem", mem, "steps", steps);
+  } catch (error) {
+    console.log("UNITS", built.txHash, "unavailable", String(error).slice(0, 120));
+  }
   return built.txHash;
 }
 
@@ -433,6 +458,162 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
       );
       const claimHash = await send(claim, [alice], provider, aliceAddress);
       expect(claimHash).toMatch(/^[0-9a-f]{64}$/);
+
+      // 8. The last-round bound in S2. With two members, a deposit for round 2
+      // has the right counter and the right round, so only
+      // `round < list.length(state.order)` can reject it. Reaching it needs two
+      // payouts, so this vault's rounds are twenty-five seconds long and its
+      // validity spans four slots.
+      const seed3: UTxO = (await provider.fetchAddressUTxOs(aliceAddress))[0]!;
+      const scripts3 = deriveVault(
+        {
+          members,
+          minAda: MIN_ADA,
+          seed: { txHash: seed3.input.txHash, outputIndex: seed3.input.outputIndex },
+          settings: { policyId: ref.policyId, tokenName: ref.tokenName },
+        },
+        network,
+      );
+      const state3 = {
+        round: 0,
+        order: members,
+        installment: INSTALLMENT,
+        periodMs: 25_000,
+        startMs: await chainTime(provider),
+        graceMs: 0,
+        status: "Active" as const,
+        abortRound: -1,
+        claimed: [false, false],
+      };
+      const published3 = await withDeadline(
+        "third publish build",
+        180_000,
+        builder.build(
+          publishScriptsParts({
+            address: bobAddress,
+            scripts: scripts3,
+            members,
+            registerAdmin: false,
+          }),
+          { payer: bob },
+        ),
+      );
+      await send(published3, [alice, bob], provider, bobAddress);
+      const refOut3 = (label: string) => {
+        const entry = published3.outputs.find((out) => out.label === label);
+        if (entry === undefined) throw new Error(`no ${label} output in the third publish tx`);
+        return { txHash: published3.txHash, outputIndex: entry.outputIndex };
+      };
+      const create3 = await withDeadline(
+        "third create build",
+        180_000,
+        builder.build(
+          createVaultParts({
+            scripts: scripts3,
+            seedUtxo: seed3,
+            state: state3,
+            counters: [-1, -1],
+            networkId: 0,
+            references: { wallet: refOut3(REF_WALLET), admin: refOut3(REF_ADMIN) },
+          }),
+          { payer: alice },
+        ),
+      );
+      await send(create3, [alice, bob], provider, aliceAddress);
+
+      let walletUtxo3 = await vaultUtxo(provider, scripts3.vaultAddress, scripts3.unit);
+      let counters3 = [-1, -1];
+      let round3 = 0;
+      for (let round = 0; round < 2; round += 1) {
+        const stateAtRound = { ...state3, round };
+        for (let index = 0; index < members.length; index += 1) {
+          const vault3: Vault = {
+            scripts: scripts3,
+            walletUtxo: walletUtxo3,
+            state: stateAtRound,
+            counters: counters3,
+            settingsUtxo: settingsUtxo!,
+          };
+          const deposit3 = await withDeadline(
+            `third vault deposit ${index} round ${round} build`,
+            180_000,
+            builder.build(
+              depositParts({ vault: vault3, memberIndex: index, installment: INSTALLMENT }),
+              { payer: depositors[index]! },
+            ),
+          );
+          const address = await depositors[index]!.getChangeAddress();
+          await send(deposit3, [depositors[index]!], provider, address);
+          counters3 = counters3.map((value, at) => (at === index ? round : value));
+          walletUtxo3 = await vaultUtxo(provider, scripts3.vaultAddress, scripts3.unit);
+        }
+        // Each round's window opens at start + round * period; wait for it so
+        // the payout's validity interval sits inside.
+        const opensAt = state3.startMs + round * state3.periodMs;
+        for (let attempt = 0; attempt < 60; attempt += 1) {
+          if ((await chainTime(provider)) >= opensAt + 1_000) break;
+          await wait(1_000);
+        }
+        const tip3v = Number((await provider.fetchLatestBlock()).slot);
+        const payout3 = await withDeadline(
+          `third vault payout round ${round} build`,
+          180_000,
+          builder.build(
+            payoutParts({
+              vault: {
+                scripts: scripts3,
+                walletUtxo: walletUtxo3,
+                state: stateAtRound,
+                counters: counters3,
+                settingsUtxo: settingsUtxo!,
+              },
+              round,
+              // Round r pays order[r]: round 0 is alice, round 1 is bob.
+              payeeAddress: round === 0 ? aliceAddress : bobAddress,
+              pot: INSTALLMENT * BigInt(members.length),
+              signers: [members[0]!],
+              validFromSlot: tip3v,
+              validUntilSlot: tip3v + 4,
+            }),
+            { payer: alice },
+          ),
+        );
+        await send(payout3, [alice], provider, aliceAddress);
+        walletUtxo3 = await vaultUtxo(provider, scripts3.vaultAddress, scripts3.unit);
+      }
+
+      // Two rounds paid: the state is round 2, every counter is 1, and a deposit
+      // for round 2 must be refused.
+      let refused = false;
+      let refusal = "";
+      try {
+        const bad = await withDeadline(
+          "round-N deposit build",
+          180_000,
+          builder.build(
+            depositParts({
+              vault: {
+                scripts: scripts3,
+                walletUtxo: walletUtxo3,
+                state: { ...state3, round: 2 },
+                counters: counters3,
+                settingsUtxo: settingsUtxo!,
+              },
+              memberIndex: 0,
+              installment: INSTALLMENT,
+            }),
+            { payer: alice },
+          ),
+        );
+        await bad.sign({ signers: [alice] });
+        await withDeadline("round-N deposit submit", 90_000, bad.submit());
+      } catch (error) {
+        refused = true;
+        refusal = error instanceof Error ? error.message : String(error);
+      }
+      console.log("ROUND_N_DEPOSIT", refused ? "refused" : "accepted", refusal.slice(0, 400));
+      expect(refused).toBe(true);
+      expect(counters3).toEqual([1, 1]);
     },
     900_000,
   );
