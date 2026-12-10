@@ -171,7 +171,7 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
         withdrawals?: unknown;
         inputs?: { type?: string; txIn?: { txHash?: string; txIndex?: number } }[];
       };
-      console.log(
+      process.stdout.write(
         "DIAGNOSTIC " +
           JSON.stringify({
             outputs: (body.outputs ?? []).map((out, index) => ({
@@ -183,7 +183,7 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
             certificates: body.certificates,
             withdrawals: body.withdrawals,
             inputs: body.inputs,
-          }),
+          }) + "\n",
       );
       const create = await builder.build(createParts, { payer: alice });
       await send(create, [alice, bob], provider, aliceAddress);
