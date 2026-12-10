@@ -100,6 +100,19 @@ validator circle_s1(config: CircleConfig) {
   }
 }
 
+/// Exactly one input sits at the wallet's payment credential. The wallet's
+/// debit is measured on the NFT-bearing input (payout and claim, condition 6),
+/// so a second input at the same credential would be invisible to that debit and
+/// its value could leave without being counted. Forbidding one keeps the debit
+/// equal to the wallet's whole outflow.
+fn single_wallet_input(self: Transaction, wallet: Credential) -> Bool {
+  list.length(
+    list.filter(self.inputs, fn(input) {
+      input.output.address.payment_credential == wallet
+    }),
+  ) == 1
+}
+
 /// A wallet value's native assets as Data, so the comparison is structural
 /// rather than a dictionary compare.
 fn native_of(value: Assets) -> Data {
@@ -155,6 +168,7 @@ fn payout(
   let wallet_in = wallet_input(self, wallet, token_name)
   expect Some(wallet_out) = wallet_output(self, wallet, token_name)
   and {
+    single_wallet_input(self, wallet),
     state_in.status == Active,
     state_in.round == round,
     all_paid_through(counters, round),
@@ -162,39 +176,56 @@ fn payout(
     in_window(self, state_in, round),
     lovelace_of(wallet_in.output.value) - lovelace_of(wallet_out.value) == pot,
     native_of(wallet_in.output.value) == native_of(wallet_out.value),
-    pays_only(
-      self.outputs,
-      wallet,
-      state_in.order,
-      round,
-      pot,
-    ),
+    pays_only(self, wallet, state_in.order, round, pot),
     state_out == CircleState { ..state_in, round: round + 1 },
   }
 }
 
-/// Exactly one output leaves the wallet, it pays `pot` lovelace and no native
-/// asset to `order[round]`.
+/// Clause A: exactly one output pays `pot` lovelace and no native asset to
+/// `order[round]`, which pins the pot.
+///
+/// Clause B: the lovelace in outputs outside the wallet is at most the lovelace
+/// in inputs outside the wallet plus `pot`. So the only wallet value that can
+/// reach a non-wallet output is the pot: a payer's change is covered by the
+/// payer's own input, and a stray UTxO sitting at the wallet credential (which
+/// the wallet-input lookup ignores) cannot be routed to a member, because it is
+/// excluded from the right-hand side while anything it funds counts on the
+/// left.
 fn pays_only(
-  outputs: List<Output>,
+  self: Transaction,
   wallet: Credential,
   order: List<VerificationKeyHash>,
   round: Int,
   pot: Lovelace,
 ) -> Bool {
   expect Some(recipient) = list.at(order, round)
-  let others =
-    list.filter(outputs, fn(output) {
-      output.address.payment_credential != wallet
-    })
-  when others is {
-    [only] ->
+  let to_recipient =
+    list.filter(self.outputs, fn(output) {
       and {
-        only.address.payment_credential == VerificationKey(recipient),
-        lovelace_of(only.value) == pot,
-        native_of(only.value) == native_of(zero),
+        output.address.payment_credential == VerificationKey(recipient),
+        lovelace_of(output.value) == pot,
+        native_of(output.value) == native_of(zero),
       }
-    _ -> False
+    })
+  let out_non_wallet =
+    list.foldl(self.outputs, 0, fn(output, acc) {
+      if output.address.payment_credential == wallet {
+        acc
+      } else {
+        acc + lovelace_of(output.value)
+      }
+    })
+  let in_non_wallet =
+    list.foldl(self.inputs, 0, fn(input, acc) {
+      if input.output.address.payment_credential == wallet {
+        acc
+      } else {
+        acc + lovelace_of(input.output.value)
+      }
+    })
+  and {
+    list.length(to_recipient) == 1,
+    out_non_wallet <= in_non_wallet + pot,
   }
 }
 
@@ -226,10 +257,17 @@ fn abort(
   expect Finite(lower) = self.validity_range.lower_bound.bound_type
   let close =
     state_in.start_ms + (round + 1) * state_in.period_ms + state_in.grace_ms
+  let wallet_in = wallet_input(self, wallet, token_name)
+  expect Some(wallet_out) = wallet_output(self, wallet, token_name)
   and {
+    single_wallet_input(self, wallet),
     state_in.status == Active,
     state_in.round == round,
     lower > close,
+    // an abort moves the state and nothing else: the fee comes from a
+    // non-wallet input, so the wallet holds exactly what it held
+    lovelace_of(wallet_out.value) == lovelace_of(wallet_in.output.value),
+    native_of(wallet_out.value) == native_of(wallet_in.output.value),
     state_out == CircleState {
       ..state_in,
       status: Aborted,
@@ -261,26 +299,16 @@ fn claim(
   )
   let wallet_in = wallet_input(self, wallet, token_name)
   expect Some(wallet_out) = wallet_output(self, wallet, token_name)
-  let others =
-    list.filter(self.outputs, fn(output) {
-      output.address.payment_credential != wallet
-    })
+  let _ = member
   and {
+    single_wallet_input(self, wallet),
     state_in.status == Aborted,
     !flag,
     amount >= min_ada,
     counters_out(self, wallet, token_name) == Some(counters),
     lovelace_of(wallet_in.output.value) - lovelace_of(wallet_out.value) == amount,
     native_of(wallet_in.output.value) == native_of(wallet_out.value),
-    when others is {
-      [only] ->
-        and {
-          only.address.payment_credential == VerificationKey(member),
-          lovelace_of(only.value) == amount,
-          native_of(only.value) == native_of(zero),
-        }
-      _ -> False
-    },
+    pays_only(self, wallet, state_in.order, index, amount),
     state_out == CircleState {
       ..state_in,
       claimed: set_flag(state_in.claimed, index, True),
@@ -461,6 +489,64 @@ fn run(
   )
 }
 
+/// A member's own UTxO paying the fee, so the payout or claim can carry that
+/// member's change output.
+fn payer_input(lovelace: Int) -> Input {
+  Input {
+    output_reference: OutputReference {
+      transaction_id: #"0000000000000000000000000000000000000000000000000000000000000009",
+      output_index: 0,
+    },
+    output: Output {
+      address: from_verification_key(alice),
+      value: from_lovelace(lovelace),
+      datum: NoDatum,
+      reference_script: None,
+    },
+  }
+}
+
+/// A second UTxO at the wallet's script address that does not carry the NFT, so
+/// the wallet-input lookup ignores it. Spending it alongside a real payout must
+/// not let its value reach a member.
+fn stray_input(lovelace: Int) -> Input {
+  Input {
+    output_reference: OutputReference {
+      transaction_id: #"000000000000000000000000000000000000000000000000000000000000000a",
+      output_index: 0,
+    },
+    output: Output {
+      address: from_script(wallet_hash),
+      value: from_lovelace(lovelace),
+      datum: InlineDatum(wallet_datum(active(0), [-1, -1, -1])),
+      reference_script: None,
+    },
+  }
+}
+
+/// `run` with extra inputs, so a test can model the payer's own UTxO.
+fn run_with(
+  redeemer: CircleRedeemer,
+  state_in: CircleState,
+  counters: List<Int>,
+  lovelace_in: Int,
+  outputs: List<Output>,
+  validity: ValidityRange,
+  extra_inputs: List<Input>,
+) -> Bool {
+  circle_s1.withdraw(
+    config(),
+    redeemer,
+    Script(s1_hash),
+    Transaction {
+      ..placeholder,
+      inputs: list.concat([wallet_in(state_in, counters, lovelace_in)], extra_inputs),
+      outputs,
+      validity_range: validity,
+    },
+  )
+}
+
 // ---- payout
 
 const pot = installment * 3
@@ -542,6 +628,88 @@ test fail_payout_one_lovelace_short() fail {
       pay(alice, pot - 1),
     ],
     range(start, start + period),
+  )
+}
+
+test payout_with_the_payers_change_output_ok() {
+  // A real payout is paid for by a member, so the transaction also carries that
+  // payer's change output. Only the pot itself has to leave the wallet.
+  let s = active(0)
+  let wallet_lovelace = 5_000_000 + pot
+  run_with(
+    Payout { round: 0 },
+    s,
+    [0, 0, 0],
+    wallet_lovelace,
+    [
+      wallet_out(CircleState { ..s, round: 1 }, [0, 0, 0], wallet_lovelace - pot),
+      pay(alice, pot),
+      pay(alice, 4_000_000),
+    ],
+    range(start, start + period),
+    [payer_input(10_000_000)],
+  )
+}
+
+test fail_payout_with_a_change_output_but_a_short_pot() fail {
+  let s = active(0)
+  let wallet_lovelace = 5_000_000 + pot
+  run(
+    Payout { round: 0 },
+    s,
+    [0, 0, 0],
+    wallet_lovelace,
+    [
+      wallet_out(CircleState { ..s, round: 1 }, [0, 0, 0], wallet_lovelace - pot),
+      pay(alice, pot - 1),
+      pay(alice, 4_000_000),
+    ],
+    range(start, start + period),
+  )
+}
+
+test claim_with_the_payers_change_output_ok() {
+  let s = aborted(1)
+  let counters = [1, 1, 0]
+  let wallet_lovelace = 5_000_000 + 2 * installment
+  run_with(
+    Claim { index: 0 },
+    s,
+    counters,
+    wallet_lovelace,
+    [
+      wallet_out(
+        CircleState { ..s, claimed: [True, False, False] },
+        counters,
+        wallet_lovelace - installment,
+      ),
+      pay(alice, installment),
+      pay(alice, 4_000_000),
+    ],
+    range(start, start),
+    [payer_input(10_000_000)],
+  )
+}
+
+test fail_payout_that_routes_a_stray_utxo_to_a_member() fail {
+  // The stray input sits at the wallet credential, so the wallet-input lookup
+  // ignores it and it is excluded from the right-hand side of the accounting
+  // check; routing its value to bob must fail even though the pot itself is
+  // correct.
+  let s = active(0)
+  let wallet_lovelace = 5_000_000 + pot
+  run_with(
+    Payout { round: 0 },
+    s,
+    [0, 0, 0],
+    wallet_lovelace,
+    [
+      wallet_out(CircleState { ..s, round: 1 }, [0, 0, 0], wallet_lovelace - pot),
+      pay(alice, pot),
+      pay(bob, 5_000_000),
+    ],
+    range(start, start + period),
+    [stray_input(5_000_000)],
   )
 }
 
@@ -673,6 +841,27 @@ test fail_abort_before_the_window_closes() fail {
     wallet_lovelace,
     [wallet_out(CircleState { ..s, status: Aborted, abort_round: 0 }, [0, 0, 0], wallet_lovelace)],
     range(start + period, start + period + grace),
+  )
+}
+
+test fail_abort_that_takes_lovelace() fail {
+  // An abort moves the state and nothing else: taking even one lovelace out of
+  // the wallet is a drain, not an abort.
+  let s = active(0)
+  let wallet_lovelace = 5_000_000 + pot
+  run(
+    Abort { round: 0 },
+    s,
+    [0, 0, 0],
+    wallet_lovelace,
+    [
+      wallet_out(
+        CircleState { ..s, status: Aborted, abort_round: 0 },
+        [0, 0, 0],
+        wallet_lovelace - 1,
+      ),
+    ],
+    range(start + period + grace + 1, start + period + grace + 2),
   )
 }
 
