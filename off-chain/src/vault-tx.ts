@@ -1,6 +1,6 @@
 // Gameya Vault: transaction parts for the six circle actions.
 //
-// The wallet actions (create, deposit, close) use the library's own parts,
+// The wallet actions use the library's encoders and transaction parts,
 // because the library knows what its validators expect. The three circle
 // actions (payout, abort, claim) are hand-built: they need S1 invoked as a
 // withdraw-0 with an argument-carrying redeemer, and `walletSpendParts` invokes
@@ -21,7 +21,9 @@ import {
   withdrawal,
 } from "@meshsdk/core";
 import {
-  walletCloseParts,
+  deregisterWithdrawalScript,
+  walletBurnRedeemer,
+  walletCloseRedeemer,
   walletDepositParts,
   walletDatumToData,
   walletMintRedeemer,
@@ -36,7 +38,7 @@ import {
   type CircleState,
   type PlutusData,
 } from "./vault-datum.js";
-import { VAULT_TOKEN_NAME, type VaultScripts } from "./vault.js";
+import { LANGUAGE_VERSION, VAULT_TOKEN_NAME, type VaultScripts } from "./vault.js";
 
 const LOVELACE = "lovelace";
 /** The library's label for the wallet output it writes on create and deposit. */
@@ -104,11 +106,6 @@ const walletScript = (scripts: VaultScripts): PlutusScript => plutus(scripts.wal
 const s1Script = (scripts: VaultScripts): PlutusScript => plutus(scripts.s1Script);
 const s2Script = (scripts: VaultScripts): PlutusScript => plutus(scripts.s2Script);
 const s3Script = (scripts: VaultScripts): PlutusScript => plutus(scripts.s3Script);
-
-const adminCredential = (scripts: VaultScripts) => ({
-  kind: "script" as const,
-  hash: scripts.s3Hash,
-});
 
 const continuationDatum = (vault: Vault, state: CircleState, counters: number[]): Data =>
   walletDatumToData(
@@ -386,25 +383,27 @@ export function claimParts(p: {
 export function closeVaultParts(p: {
   vault: Vault;
   outputs: { address: string; lovelace: bigint }[];
+  references?: { wallet: OutRef; admin: OutRef };
 }): PartEntry[] {
-  const parts: PartEntry[] = walletCloseParts({
-    script: walletScript(p.vault.scripts),
-    walletTokenName: VAULT_TOKEN_NAME,
-    walletUtxo: p.vault.walletUtxo,
-    admin: adminCredential(p.vault.scripts),
-    authorizer: {
-      scriptCbor: p.vault.scripts.s3Script,
-      redeemer: adminRedeemer.close(0) as unknown as Data,
-    },
-    deregisterScripts: [s1Script(p.vault.scripts), s2Script(p.vault.scripts)],
-  });
-  for (const out of p.outputs) {
-    parts.push(
-      output({
-        address: out.address,
-        value: [{ unit: LOVELACE, quantity: out.lovelace.toString() } as Asset],
-      }),
-    );
-  }
-  return parts;
+  const scripts = p.vault.scripts;
+  const wallet = p.references
+    ? { reference: p.references.wallet, scriptHash: scripts.policyId, version: LANGUAGE_VERSION }
+    : walletScript(scripts);
+  const admin = p.references
+    ? { reference: p.references.admin, scriptHash: scripts.s3Hash, version: LANGUAGE_VERSION }
+    : s3Script(scripts);
+  return [
+    // S3 needs required signers, not merely witnesses. Its redeemer names the
+    // wallet input in final ledger order, after fee input selection.
+    p.vault.state.order.map((keyHash) => guard.pubKey({ keyHash })),
+    withdrawal.plutus({
+      script: admin,
+      amount: 0n,
+      redeemer: { data: (tx) => adminRedeemer.close(tx.input(p.vault.walletUtxo)) as unknown as Data },
+    }),
+    [s1Script(scripts), s2Script(scripts)].map(deregisterWithdrawalScript),
+    spend.plutus({ utxo: p.vault.walletUtxo, script: wallet, redeemer: { data: walletCloseRedeemer() } }),
+    mint.plutus({ script: wallet, policyId: scripts.policyId, redeemer: { data: walletBurnRedeemer() }, assets: { [VAULT_TOKEN_NAME]: -1n } }),
+    p.outputs.map((out) => output({ address: out.address, value: { [LOVELACE]: out.lovelace } })),
+  ];
 }

@@ -29,9 +29,7 @@ The state layout follows the frozen spec's v5.2+ split: the circle state is S1's
 
 The devnet step starts a throwaway Yaci devnet and runs two things against it: `devnet/integration.test.mjs`, which checks that the Blockfrost-compatible indexer serves a latest block and that the blueprint parses, and then the off-chain suite with `VAULT_E2E=1` against that node. That suite is twelve unit tests plus two devnet tests: the circle from launch to payout, then a second and a third vault carrying the abort, the claim and the deposit that must be refused, and a Settings instance whose threshold can only be changed when every member signs. A green run means those transactions were accepted by a node, not that a script was type-checked.
 
-This repository's run history starts with its first commit. Before it, the same tree ran on a private working repository: green on the generated cardano-init template alone (commit `1f0ef74`), then green with S1 in the tree (commit `2108571`), and one failure on an abandoned v4 deposit design (commit `9c5553a`) that was removed in the next commit. Those runs are not linked here, because that repository is retired; the runs that count are the ones in this repository's Actions tab.
-
-The first green run in this repository was [run 3](https://github.com/ahmedalsharqwi2-gif/gameya-vault-cardano/actions/runs/48553450532) on commit `1a9127b`, and the run on `f35f343` is green too: https://github.com/ahmedalsharqwi2-gif/gameya-vault-cardano/actions/runs/48554795171 . Both are `aiken check` at 63 checks and 0 errors, the off-chain suite at 12 tests, and the devnet step running rather than skipping. [Run 1](https://github.com/ahmedalsharqwi2-gif/gameya-vault-cardano/actions/runs/48552971267) on `86f392a` failed, on the template's gift-card devnet test, which was removed in `1a9127b`.
+The repository preserves the original commit dates, including commits from the earlier working repository. The verified [baseline run on `1ec3b46`](https://github.com/ahmedalsharqwi2-gif/gameya-vault-cardano/actions/runs/48670313111) logged 70 Aiken checks, 0 errors, 4 warnings, and 14 off-chain tests across 5 files with the required devnet running. Its log includes 20 confirmed devnet transactions. The current suite adds a Close step after the abort and claim checks.
 
 ### What is built, and what is not
 
@@ -41,45 +39,55 @@ The first green run in this repository was [run 3](https://github.com/ahmedalsha
 - A read-only frontend that reads the current vault and round-0 transaction evidence from Cardano Preprod. It does not connect a wallet or submit transactions.
 - The business-model proposal is in [Pitch PDF](PITCH.pdf).
 
-**Twenty transactions confirmed in the Yaci devnet suite.** The suite exercises Settings authorization, the round flow, abort and claim, and two rounds of a third vault. It also checks that the builder refuses a deposit for a round beyond the end of the rotation.
+The Yaci devnet suite covers Settings authorization, the round flow, abort, claim, Close and two rounds of a third vault. It also checks that the builder refuses a deposit for a round beyond the end of the rotation.
 
-### Cardano Preprod deployment (10 December 2026)
+### Cardano Preprod deployments (10–11 December 2026)
 
-Two test wallets used 5 tADA installments. The two deposits and the 10 tADA payout to the first member confirmed. The payout left the one GAMEYA NFT in the vault and advanced its datum to round 1, with counters `[0, 0]`. Abort, claim, Close and subsequent rounds were not exercised on Preprod. Nothing ran on mainnet.
+The frontend follows the **2-of-2 live demonstration vault**. Its S3-authorized Settings launched at threshold 2, and both members signed the round-0 payout. The two 5 tADA deposits and exact 10 tADA payout confirmed. The payout left the GAMEYA NFT and 1,827,440 lovelace at the vault, with round 1 and counters `[0, 0]`. No later payout ran on this vault.
 
-| Component | Address or applied hash |
-| --- | --- |
-| Vault address | `addr_test1wq6epc62f3kv9eauxzkeujzul8s45d2xed8c5vwj6yawgrsj9v8wp` |
-| Wallet script and NFT policy | `3590e34a4c6cc2e7bc30ad9e485cf9e15a3546cb4f8a31d2d13ae40e` |
-| GAMEYA asset name (hex) | `47414d455941` |
-| S1 (spend authorization) | `76c8c933cd73c2bd7ed1075bde977e7cb8cb856452b090a194ce8b47` |
-| S2 (deposit authorization) | `312baa1186d9ca7fc355b1065dabe5ffe9e43d700d08d7a9dc1c5477` |
-| S3 (admin and Settings authorization) | `70f2a76c012175a97959524847c8185313a3c8dad811bdc71d2608c2` |
-| Settings address | `addr_test1wqqn22d34554454f8zkrahgkx0ln0vakt720uf4tgj8ng2ca9xz8z` |
-| Settings script hash and NFT policy | `013529b1ad295ad2a938ac3edd1633ff37b3b65f94fe26ab448f342b` |
-| Settings asset name (hex) | `73657474696e6773` |
+A **separate 2-of-2 recovery vault** confirmed abort, individual claim and Close. Nothing ran on mainnet.
 
-| Confirmed Preprod action | Transaction hash |
-| --- | --- |
-| Register S3 stake credential | `79b95e5823f161bfb12e10c7faae8554a3e0c7d173665b716a38d29a8bcddbd9` |
-| Launch Settings at threshold 2 | `e31e7225d1715cd3bd027b83685d01cca08ae596e357c81731f1683af5718c60` |
-| Propose threshold 1 | `887d3ac46985e0b57d7db51e975669cde1ce2e58ca1e3b53e6619188d9fb92d5` |
-| Apply threshold 1 | `c1f131ea15cfb10ccdfa8038be29c2a3ee7a099760a2c9b7fcbace668faf6653` |
-| Publish final wallet and S3 references (outputs 0 and 1) | `d3e2bbef595b5215ebfae31ca898c70f18aa47a8209c1cd80beff7b19958b4d4` |
-| Create vault | `2dd0543142ffdcdd0ac7bd67a98042d79573116d2862cbc84d8e625e746c2ca6` |
-| Member 0 deposits 5 tADA | `8bfa7603cc253420735571bb5394696cfacdda9b8689d0d071c5d4f4adad7bbc` |
-| Member 1 deposits 5 tADA | `5ecc05c5dca14dcd8e3dbeeadd870e400eaaa7f035c543063bb08ccccf024e39` |
-| Round 0 pays 10 tADA to member 0 | `d383632a272928a2ce59cd61df0cb6dc3cd523d6002a81f8344a548bb1eae63b` |
+| Component | Live demonstration | Recovery |
+| --- | --- | --- |
+| Vault address | `addr_test1wr0mskww9jm36emfzxq5qzaytt8lfwesjq3c34yzpge556cm39mga` | `addr_test1wpx8z2enumwxy84q8rd9af8jenxfcaefkq3hppnj38387kskrvg7u` |
+| Wallet script and GAMEYA NFT policy | `dfb859ce2cb71d67691181400ba45acff4bb30902388d4820a334a6b` | `4c712b33e6dc621ea038da5ea4f2cccc9c7729b02370867289e27f5a` |
+| S1 | `176271902a155281107ddcfdbe07b679ddef1e88ebf64247dd3b5051` | `18c8ebec7ca9c4e5110c98140e72bd0e60de3d4430adb49215ab7030` |
+| S2 | `27f36d186adf5cf87f70f232aacdc84d2a11082f24f9b7dd7b568fa1` | `d706e86992caa9d6b880cec01bd4f0cb2ab2a96b9b9e0666b916c366` |
+| S3 | `a3d56b85192bed937e6321f0d97a6a911cbf6bbad82810f92fdcc344` | `a3d56b85192bed937e6321f0d97a6a911cbf6bbad82810f92fdcc344` |
+| Settings address | `addr_test1wzlpc49z8wtju04hedrfxvjvp5923ls3u36tgr3d36u40zgdvph6s` | `addr_test1wq9ql3sck5tqvk9qk0rr9lvfurptqqqtprgnu8retswhspqjr7j94` |
+| Settings script hash and NFT policy | `be1c54a23b972e3eb7cb4693324c0d0aa8fe11e474b40e2d8eb95789` | `0a0fc618b5160658a0b3c632fd89e0c2b0000b08d13e1c795c1d7804` |
 
-**Settings timing.** The proposal validity window opened at 16:19:01 UTC and the proposal landed at 16:19:44. The 180-second validity window and 180-second apply delay put the earliest apply at 16:25:01. The harness waited for the chain tip to pass that time before building; apply landed at 16:26:18 (block 5,513,276), 77 seconds after eligibility. The resulting datum held threshold 1 with no pending proposal. This measures a successful apply after the delay, not an on-chain attempt before it.
+GAMEYA asset name (hex): `47414d455941`. Settings asset name (hex): `73657474696e6773`.
 
-**Minimum lovelace.** The vault output CBOR is 264 bytes on both create and payout (script address, inline datum and NFT). At 4,310 lovelace per byte in Preprod epoch 330, `(160 + 264) × 4,310 = 1,827,440 lovelace`. The ledger accepted exactly that amount in both outputs. The S1/S3 parameter baked into this test deployment is **2,000,000 lovelace**, a separate value that controls the installment floor, claim and sweep calculations. This test did not validate Close with that parameter.
+| Action | Block | Confirmed transaction |
+| --- | ---: | --- |
+| Register shared S3 credential | 5,514,396 | `e601d236c1e1df7ebd0561b2c42ae37b21f7021b05525f29f1582f900ab179ce` |
+| Recovery Settings launch | 5,514,397 | `7735dbf2acf61ef5220ba23891f80e90f07c535f3522d7350df86b0f333659aa` |
+| Recovery reference scripts | 5,514,398 | `9778a7670e4300e150c4fe03a2ad6b3e48122d820a057396d11bc5b49f0b99d5` |
+| Recovery create | 5,514,401 | `ef48ff0a1190afca2d6c219f8de18d872ca9881f3b9ecd3daa5e6d5a8b3b3e34` |
+| Recovery deposit: member 1 | 5,514,403 | `00823fd7255032b531d403a9564d3d041f2450b3363aee64f0ac38e07bd8914e` |
+| Recovery deposit: member 2 | 5,514,405 | `773b65181e4e0895184857644f2415d70b7782b7fa285004b4148a149ff0aef4` |
+| Recovery abort | 5,514,409 | `a69c021bc51722bf85178ff7454a883c4ac87a86b928fcf44f48ae2adce4d6b3` |
+| Recovery claim: member 1 | 5,514,411 | `4ba79c82c590dc1c7afb6e8378a8e34524093402df0ead6885f4838f485ec321` |
+| Recovery Close and burn | 5,514,416 | `1f61be3c0c8992b1ce7139b9a41e89f0802f1f7540f6a9c4dedb4d9f525b3585` |
+| Live Settings launch | 5,514,417 | `b323b1d962194d09608ea2b32d14ef445e88a2146188f489769dbafb4f651519` |
+| Live reference scripts | 5,514,419 | `9c389efbf0baa1166da14d4efcc6979377c794d41f63212cac7b7e822c240146` |
+| Live create | 5,514,421 | `ac89fd8c2c698daeeea74f35181062b5cd9beda1a7ddaa7e30eee2d6d69bddbd` |
+| Live deposit: member 1 | 5,514,426 | `12428f7ae9dcb93cfeb633eea68771426d1d591693bc4a327d7bf35ee63023cc` |
+| Live deposit: member 2 | 5,514,428 | `f63e5d4fb09a1b554b59cae6a73bc217d2cad78c36d4911a1fec6b5ab6b772a8` |
+| Live round-0 payout | 5,514,429 | `e61c5dbb8976d2565ba22e01d319f258af93792d525a70456606d964a1a9bfb0` |
+
+**Recovery Close.** Each member deposited 3 tADA. Abort moved no value, leaving 7,810,200 lovelace in the recovery vault. The first member claimed exactly 3,000,000. Close then burned the NFT and paid 2,982,760 lovelace to the only remaining claimant. The first member's single Close output held 5,014,970: the configured 1,827,440 reserve plus 4,000,000 in stake refunds, less the 812,470 transaction fee. The short-period recovery datum produced a 1,810,200-lovelace initial output, 17,240 below the configured reserve; that difference reduced the second member's Close share. This is a boundary of using one script parameter for differently sized outputs.
+
+**Minimum lovelace.** Both newer instances set the S1/S3 parameter to **1,827,440 lovelace**. The live creation and payout output each serialized to 264 bytes (script address, inline datum and NFT). At 4,310 lovelace per byte in Preprod epoch 330, `(160 + 264) × 4,310 = 1,827,440`; both live outputs were accepted at that exact amount. This is specific to the live output shape and network parameters.
+
+**Settings timing, earlier deployment.** A separate first Preprod run kept threshold 1 after a change and used a 2,000,000-lovelace parameter. That run proved the S3-authorized Settings propose/apply path. Its 180-second proposal validity window opened at 16:19:01 UTC on 10 December; the 180-second delay made apply eligible at 16:25:01. Apply `c1f131ea15cfb10ccdfa8038be29c2a3ee7a099760a2c9b7fcbace668faf6653` landed at 16:26:18 (block 5,513,276), 77 seconds after eligibility with a conservative wait. Neither newer 2-of-2 instance was lowered.
 
 Chain evidence: Koios Preprod [transaction info](https://preprod.koios.rest/api/v1/tx_info), [transaction CBOR](https://preprod.koios.rest/api/v1/tx_cbor), and [epoch parameters](https://preprod.koios.rest/api/v1/epoch_params).
 
 ## Implementation notes
 
-The protocol specification this build follows is the author's own document and is not in this repository. What follows is a summary, in my own words, of the requirements the code implements, with the section numbers the validators' comments cite at each check.
+[SPEC.md](SPEC.md) documents the implementation with section numbers used in the validator comments. The points below explain a few important limits.
 
 - **12.2 — the depositor list is exactly `[S2]`.** Only the depositor script may add money to the vault. The two Preprod deposits used this library path; the Preprod run did not test every invalid deposit shape.
 - **15.2 — the state split.** The circle state is S1's entry in the wallet datum's `spenders` map and the per-member counters are S2's entry in its `depositors` map. 15.2(b) records that S2 cannot read S1's status; how that is settled is under [Two points the spec left open](#two-points-the-spec-left-open-and-how-they-are-settled).
@@ -87,7 +95,7 @@ The protocol specification this build follows is the author's own document and i
 - **19.4 — a deposit after an abort is accepted.** S2 cannot see the circle's status, so the deposit lands; the wallet's value rises by exactly the installment, so the vault stays solvent; and that member's entitlement rises by one installment. It is not a second claim: the claimed flag is one-time, and a deposit after that member has claimed goes to the Close sweep.
 - **19.5 — Close while the circle is Active.** The library's close path does not constrain where the money goes in that case. Accepted, because Close needs every member's signature: the protection there is the signatures, not the code.
 - **24.6 — where the counters live.** The counters are S2's entry in the wallet datum's `depositors` map, and S1 reads them from the wallet **input** datum on payout, abort and claim, never from the output.
-- **25.2 — the wallet's own min-ADA is reserved off the top.** `left` is the wallet input's lovelace minus the wallet's own min-ADA, and that reserve joins `order[0]`'s output along with the merged shares, so `order[0]`'s output stays valid even when its own share is zero. The ledger minimum and the value baked into this test instance are reported separately above.
+- **25.2 — the wallet's own min-ADA is reserved off the top.** `left` is the wallet input's lovelace minus the wallet's own min-ADA, and that reserve joins `order[0]`'s output along with the merged shares, so `order[0]`'s output stays valid even when its own share is zero. The measured live minimum, configured reserve and different recovery output value are reported above.
 
 ## Known limitations
 

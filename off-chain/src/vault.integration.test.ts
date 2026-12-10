@@ -32,6 +32,7 @@ import { deriveVault } from "./vault.js";
 import {
   abortParts,
   claimParts,
+  closeVaultParts,
   createVaultParts,
   depositParts,
   payoutParts,
@@ -458,6 +459,29 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
       );
       const claimHash = await send(claim, [alice], provider, aliceAddress);
       expect(claimHash).toMatch(/^[0-9a-f]{64}$/);
+
+      // Close burns the NFT and deregisters S1/S2. After member 0's claim,
+      // member 1 is the only unclaimed entitlement. S3 assigns that member
+      // the full remaining vault balance less the configured reserve. The
+      // fee payer's sole change output to member 0 carries reserve + refunds.
+      const afterClaim = await vaultUtxo(provider, scripts2.vaultAddress, scripts2.unit);
+      const remainingShare = lovelaceOf(afterClaim) - MIN_ADA;
+      expect(remainingShare).toBeGreaterThanOrEqual(MIN_ADA);
+      const close = await builder.build(closeVaultParts({
+        vault: {
+          ...abortedVault,
+          walletUtxo: afterClaim,
+          state: { ...state2, status: "Aborted", abortRound: 0, claimed: [true, false] },
+        },
+        references: { wallet: refOut2(REF_WALLET), admin: refOut2(REF_ADMIN) },
+        outputs: [{ address: bobAddress, lovelace: remainingShare }],
+      }), { payer: alice });
+      const closeHash = await send(close, [alice, bob], provider, aliceAddress);
+      const closeOutputs = await provider.fetchUTxOs(closeHash);
+      expect(closeOutputs).toHaveLength(2);
+      expect(closeOutputs.find((utxo) => utxo.output.address === bobAddress)?.output.amount)
+        .toContainEqual({ unit: "lovelace", quantity: String(remainingShare) });
+      expect(closeOutputs.some((utxo) => utxo.output.amount.some((a) => a.unit === scripts2.unit))).toBe(false);
 
       // 8. The last-round bound in S2. With two members, a deposit for round 2
       // has the right counter and the right round, so only

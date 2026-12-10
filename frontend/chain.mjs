@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-const { scripts, ref, txs } = JSON.parse(readFileSync(new URL('deployment.json', import.meta.url), 'utf8'));
-const settingsAddress = 'addr_test1wqqn22d34554454f8zkrahgkx0ln0vakt720uf4tgj8ng2ca9xz8z';
+const { scripts, ref, txs, settingsAddress } = JSON.parse(readFileSync(new URL('deployment.json', import.meta.url), 'utf8'));
 const koios = 'https://preprod.koios.rest/api/v1';
 const rows = [
   ['Vault created', txs.create],

@@ -9,7 +9,7 @@ test('Preprod proof: exact pot, retained NFT output and decoded circle state', {
   const view = await loadView(process.env.KOIOS_API_KEY);
   assert.equal(view.network, 'Cardano Preprod');
   assert.equal(view.vault.round, 1);
-  assert.equal(view.vault.threshold, 1);
+  assert.equal(view.vault.threshold, 2);
   assert.deepEqual(view.vault.members.map((m) => m.counter), [0, 0]);
   assert.deepEqual(view.timeline.map((row) => row.balance), ['1827440', '6827440', '11827440', '1827440']);
   assert.equal(view.timeline.at(-1).payout, '10000000');
