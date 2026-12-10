@@ -35,7 +35,6 @@ pub type AdminConfig {
   /// The N member key hashes. No threshold: claims and payouts use the
   /// library's M-of-N floor, this script is all-or-nothing.
   members: List<VerificationKeyHash>,
-  s1_hash: ScriptHash,
   /// The wallet's own min-ADA, measured on preprod: one parameter, used by
   /// claims (S1) and by this Close arithmetic.
   min_ada: Lovelace,
@@ -64,12 +63,14 @@ validator circle_s3(config: AdminConfig) {
 // ------------------------------------------------------------------ close
 
 fn close(self: Transaction, config: AdminConfig, wallet_ix: Int) -> Bool {
-  let AdminConfig { members, s1_hash, min_ada } = config
+  let AdminConfig { members, min_ada } = config
   expect Some(wallet_input) = list.at(self.inputs, wallet_ix)
   expect Script(wallet_hash) = wallet_input.output.address.payment_credential
   expect InlineDatum(raw) = wallet_input.output.datum
   expect datum: WalletDatum = raw
-  expect Some(state_data) = pairs.get_first(datum.spenders, s1_hash)
+  // exactly one spender: S1. S3 cannot be parameterized by S1's hash, because
+  // S1 is parameterized by the wallet hash, which is parameterized by S3.
+  expect [Pair(_, state_data)] = datum.spenders
   expect state: CircleState = state_data
   expect [Pair(_, counters_raw)] = datum.depositors
   expect counters: Counters = counters_raw
@@ -266,7 +267,7 @@ const min_ada = 2 * ada
 const installment = 100 * ada
 
 fn config() -> AdminConfig {
-  AdminConfig { members: [alice, bob, carol], s1_hash, min_ada }
+  AdminConfig { members: [alice, bob, carol], min_ada }
 }
 
 fn circle_state(claimed: List<Bool>, abort_round: Int, status: Status) -> CircleState {
