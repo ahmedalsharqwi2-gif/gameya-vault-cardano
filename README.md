@@ -27,18 +27,20 @@ The state layout follows the frozen spec's v5.2+ split: the circle state is S1's
 
 `.github/workflows/ci.yml` runs `just build` and `just test` on every push, with the devnet step made mandatory (`CARDANO_INIT_REQUIRE_DEVNET=1`) so a missing devnet fails the run instead of skipping quietly. `just build` compiles the validators and regenerates `blueprint/plutus.json`, so the blueprint in the tree is the one the current source produces.
 
+What that devnet step proves, and what it does not: `devnet/integration.test.mjs` starts a throwaway Yaci devnet, then checks that the Blockfrost-compatible indexer serves a latest block with a hash and a slot, and that `blueprint/plutus.json` parses and holds at least one validator. It builds, signs and submits no transaction. The vault's own end-to-end test is not in this workflow: it needs `VAULT_E2E=1` and a devnet, it lives in `.github/workflows/vault-e2e.yml` (on demand only), and it does not pass yet.
+
 This repository's run history starts with its first commit. Before it, the same tree ran on a private working repository: green on the generated cardano-init template alone (commit `1f0ef74`), then green with S1 in the tree (commit `2108571`), and one failure on an abandoned v4 deposit design (commit `9c5553a`) that was removed in the next commit. Those runs are not linked here, because that repository is retired; the runs that count are the ones in this repository's Actions tab.
 
 The first green run in this repository was [run 3](https://github.com/ahmedalsharqwi2-gif/gameya-vault-cardano/actions/runs/48553450532) on commit `1a9127b`, and the run on `f35f343` is green too: https://github.com/ahmedalsharqwi2-gif/gameya-vault-cardano/actions/runs/48554795171 . Both are `aiken check` at 63 checks and 0 errors, the off-chain suite at 12 tests, and the devnet step running rather than skipping. [Run 1](https://github.com/ahmedalsharqwi2-gif/gameya-vault-cardano/actions/runs/48552971267) on `86f392a` failed, on the template's gift-card devnet test, which was removed in `1a9127b`.
 
-### Not built yet
+### What is built, and what is not
 
-- Off-chain transaction builders: create, deposit, payout, abort, claim, close. Nothing runs without these.
-- Devnet end-to-end tests: none of the six scenarios in spec section 8 exist yet.
+- Off-chain transaction builders: all six actions are built. `off-chain/src/vault-tx.ts` has `createVaultParts`, `depositParts`, `payoutParts`, `abortParts`, `claimParts` and `closeVaultParts`, and `off-chain/src/vault.ts` derives the four scripts and their addresses from the vault's parameters.
+- A devnet end-to-end test: `off-chain/src/vault.integration.test.ts` drives a Yaci devnet through create, two deposits and round 0's payout. It runs on demand only, from `.github/workflows/vault-e2e.yml`, and it does not pass yet: it fails at the create build, so no vault has been created on a devnet.
 - Preprod deployment, and therefore the script addresses and policy IDs this README is required to list.
 - The frontend, and the pitch.
 
-**Nothing has run on a chain yet.** Every test above is a unit test with a mocked transaction. The library assumptions the design rests on are still unverified on a real ledger: that the wallet lets the depositor list be exactly `[S2]`, that a spender can carry mutable state, and that datum and redeemer visibility work as the library's helpers assume.
+**No vault transaction has confirmed on a chain.** On a Yaci devnet the Settings instance the vault reads does launch and confirm, and the devnet faucet transfers confirm; the vault's own create, deposit and payout transactions have never been accepted by a node, because the create build fails before submission. So the library assumptions the design rests on are still unverified on a real ledger: that the wallet lets the depositor list be exactly `[S2]`, that a spender can carry mutable state, and that datum and redeemer visibility work as the library's helpers assume.
 
 ## What this is judged against
 
@@ -61,10 +63,10 @@ Named here before a reviewer finds them.
 - **A deposit after an abort is accepted** and is refundable, but it does not restart the circle (spec 19.4).
 - **The small-balance cutoff can only see the wallet's own value.** Spec 18.2's cutoff includes the transaction's surplus, and a validator cannot see the surplus, so `circle_s3` applies the cutoff to the wallet input's lovelace alone: below N x min-ADA, giving everything to `order[0]` is permitted but not required, and above the line it is refused. Every member signs a Close, so the wider permission cannot move money without all of them.
 - **Dust drifts to `order[0]`.** An entitlement below the wallet's min-ADA cannot be claimed at all; it stays in the wallet and is swept to `order[0]` at Close.
-- **Nothing has run on a real chain yet.** Every test here is a unit test against a mocked transaction. No transaction has been built, signed and submitted to a node, so the ledger's own checks have never seen this code.
+- **No vault transaction has run on a real chain yet.** The unit tests run against a mocked transaction. On a Yaci devnet the Settings launch and the faucet transfers confirm, but the vault's create build fails before submission, so the ledger's own checks have never seen a vault transaction.
 - **The library's pause does not gate the circle.** The Settings instance the wallet reads carries the member list and the M-of-N threshold; library v0.1.0's wallet config has no pause flag, so nothing in the protocol can freeze a running vault. The scaffold's gift card example did have one, which is where the earlier draft of this README got the idea.
 - **Close while Active constrains outputs only through the signatures.** The code does not check where the money goes in that case; every member signing is the whole of the protection (spec 19.5).
-- **min-ADA is not measured yet.** It is a parameter of S1 and S3, not a literal, and the claim and Close thresholds both depend on it. Until it is measured on preprod and set, those thresholds are a placeholder. This is an explicit unknown, not a silent default.
+- **min-ADA is not measured on preprod yet.** It is a parameter of S1 and S3, not a literal, and the claim and Close thresholds both depend on it. Until it is measured on preprod and set, those thresholds are a placeholder. This is an explicit unknown, not a silent default. The figure on the Yaci devnet, for a two-member vault datum, is 1,827,440 lovelace; preprod's own figure is what counts and has not been taken.
 
 ## Two points the spec left open, and how they are settled
 
