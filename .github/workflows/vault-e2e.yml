@@ -47,3 +47,10 @@ jobs:
           CARDANO_INIT_REQUIRE_DEVNET: "1"
           VAULT_E2E: "1"
         run: just test
+
+      - name: Diagnostic dump
+        if: always()
+        run: |
+          cat /tmp/vault-diag.json 2>/dev/null || echo "no diagnostic file"
+          echo
+          cat /tmp/vault-diag-error.txt 2>/dev/null || true

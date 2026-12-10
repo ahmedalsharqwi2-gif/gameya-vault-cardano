@@ -9,7 +9,7 @@
 // invocation, so the create transaction carries two signatures, while the
 // payout only needs one (the settings floor).
 
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 
 import { config as loadDotenv } from "dotenv";
 import {
@@ -163,7 +163,11 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
       // TEMPORARY DIAGNOSTIC: dump what the builder assembled, so a failing
       // evaluation can be read instead of guessed at. Removed once diagnosed.
       const probe = new TxBuilder({ network, provider });
-      await probe.build(createParts, { payer: alice }).catch(() => undefined);
+      try {
+        await probe.build(createParts, { payer: alice });
+      } catch (probeError) {
+        writeFileSync("/tmp/vault-diag-error.txt", String(probeError));
+      }
       const body = cloneTxBuilderBody(probe) as unknown as {
         outputs?: { address?: string; amount?: { unit: string; quantity: string }[] }[];
         mint?: unknown;
@@ -171,7 +175,8 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
         withdrawals?: unknown;
         inputs?: { type?: string; txIn?: { txHash?: string; txIndex?: number } }[];
       };
-      process.stdout.write(
+      writeFileSync(
+        "/tmp/vault-diag.json",
         "DIAGNOSTIC " +
           JSON.stringify({
             outputs: (body.outputs ?? []).map((out, index) => ({
@@ -183,7 +188,7 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
             certificates: body.certificates,
             withdrawals: body.withdrawals,
             inputs: body.inputs,
-          }) + "\n",
+          }),
       );
       const create = await builder.build(createParts, { payer: alice });
       await send(create, [alice, bob], provider, aliceAddress);
