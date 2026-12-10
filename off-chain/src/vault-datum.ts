@@ -1,23 +1,26 @@
 // Gameya Vault: datum and redeemer encoders.
 //
 // The on-chain types are Aiken records, so each is `Constr 0` with its fields
-// in declaration order. Values here are Mesh's own `Data` shape
-// (`{ alternative, fields }` for a constructor), which is what a redeemer and a
-// datum field take; the script parameters in ./vault.ts use the detailed JSON
-// schema (`{ constructor, fields }`) because that is what `applyParamsToScript`
-// reads.
+// in declaration order. Values here are Mesh's own `Data` shape: a constructor
+// is `{ alternative, fields }`, an integer is a bare number, a byte string is a
+// bare hex string, a list is a bare array. A redeemer and a datum field take
+// that shape; the script parameters in ./vault.ts use the detailed JSON schema
+// (`{ constructor, fields }`) because that is what `applyParamsToScript` reads.
 
 import type { Data } from "@meshsdk/core";
 
+/** Mesh's `Data` shape: constructor `{ alternative, fields }`, a bare number for
+ * an integer, a bare hex string for a byte string, a bare array for a list. The
+ * `{ int }` / `{ bytes }` / `{ list }` wrappers are rejected by its encoder. */
 export type PlutusData =
   | { alternative: number; fields: PlutusData[] }
-  | { bytes: string }
-  | { int: number }
-  | { list: PlutusData[] };
+  | PlutusData[]
+  | string
+  | number;
 
-export const bytes = (hex: string): PlutusData => ({ bytes: hex });
-export const int = (n: number | bigint): PlutusData => ({ int: Number(n) });
-export const list = (items: PlutusData[]): PlutusData => ({ list: items });
+export const bytes = (hex: string): PlutusData => hex;
+export const int = (n: number | bigint): PlutusData => Number(n);
+export const list = (items: PlutusData[]): PlutusData => items;
 export const constr = (index: number, fields: PlutusData[] = []): PlutusData => ({
   alternative: index,
   fields,
