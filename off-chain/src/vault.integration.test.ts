@@ -39,7 +39,7 @@ const adminUrl = (process.env.YACI_ADMIN_URL ?? "http://localhost:10000").trim()
 const canRun = enabled && indexerUrl !== "";
 
 const ADA = 1_000_000n;
-const MIN_ADA = 2n * ADA; // the vault output's own min-ADA, a parameter
+const MIN_ADA = 1_500_000n; // the wallet output's own lovelace (DEFAULT_MIN_UTXO_LOVELACE), a parameter
 const INSTALLMENT = 5n * ADA;
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
