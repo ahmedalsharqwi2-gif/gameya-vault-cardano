@@ -479,8 +479,10 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
       const closeHash = await send(close, [alice, bob], provider, aliceAddress);
       const closeOutputs = await provider.fetchUTxOs(closeHash);
       expect(closeOutputs).toHaveLength(2);
-      expect(closeOutputs.find((utxo) => utxo.output.address === bobAddress)?.output.amount)
-        .toContainEqual({ unit: "lovelace", quantity: String(remainingShare) });
+      const closeShare = closeOutputs
+        .find((utxo) => utxo.output.address === bobAddress)
+        ?.output.amount.find((asset) => asset.unit === "lovelace")?.quantity;
+      expect(closeShare).toBe(String(remainingShare));
       expect(closeOutputs.some((utxo) => utxo.output.amount.some((a) => a.unit === scripts2.unit))).toBe(false);
 
       // 8. The last-round bound in S2. With two members, a deposit for round 2
