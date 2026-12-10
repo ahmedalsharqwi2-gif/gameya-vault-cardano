@@ -37,22 +37,56 @@ The first green run in this repository was [run 3](https://github.com/ahmedalsha
 
 - Off-chain transaction builders: all six actions are built. `off-chain/src/vault-tx.ts` has `createVaultParts`, `depositParts`, `payoutParts`, `abortParts`, `claimParts` and `closeVaultParts`, and `off-chain/src/vault.ts` derives the four scripts and their addresses from the vault's parameters.
 - A devnet end-to-end test: `off-chain/src/vault.integration.test.ts` drives a Yaci devnet through the whole protocol, and `off-chain/src/settings-auth.integration.test.ts` proves the Settings authority. Both run in `ci.yml` on every push, and both pass.
-- Preprod deployment, and therefore the script addresses and policy IDs this README is required to list.
+- A two-member deployment on Cardano Preprod, with the addresses, applied script hashes and confirmed transactions below.
 - The frontend, and the pitch.
 
-**Twenty transactions have confirmed on a Yaci devnet, and none on preprod.** The devnet suite submits, signs and confirms: the Settings launch, the publish of the wallet script and S3 as reference scripts, the create, a deposit from each member, round 0's payout, then on a second vault the abort and a claim, then on a third vault two rounds of deposits and payouts and the deposit for the round after the last one, which the build refuses. The Settings test confirms four more: the registration of S3's stake credential, the launch of an instance authorized by S3, a proposal to change its value and the apply that makes it current. So the library assumptions the design rests on are now seen by a node: that the wallet lets the depositor list be exactly `[S2]`, that a spender can carry mutable state, and that datum and redeemer visibility work as the library's helpers assume. Preprod is still unproven, and its slot config, its min-ADA and its addresses are the three things that can still move.
+**Twenty transactions confirmed in the Yaci devnet suite.** The suite exercises Settings authorization, the round flow, abort and claim, and two rounds of a third vault. It also checks that the builder refuses a deposit for a round beyond the end of the rotation.
+
+### Cardano Preprod deployment (10 December 2026)
+
+Two test wallets used 5 tADA installments. The two deposits and the 10 tADA payout to the first member confirmed. The payout left the one GAMEYA NFT in the vault and advanced its datum to round 1, with counters `[0, 0]`. Abort, claim, Close and subsequent rounds were not exercised on Preprod. Nothing ran on mainnet.
+
+| Component | Address or applied hash |
+| --- | --- |
+| Vault address | `addr_test1wq6epc62f3kv9eauxzkeujzul8s45d2xed8c5vwj6yawgrsj9v8wp` |
+| Wallet script and NFT policy | `3590e34a4c6cc2e7bc30ad9e485cf9e15a3546cb4f8a31d2d13ae40e` |
+| GAMEYA asset name (hex) | `47414d455941` |
+| S1 (spend authorization) | `76c8c933cd73c2bd7ed1075bde977e7cb8cb856452b090a194ce8b47` |
+| S2 (deposit authorization) | `312baa1186d9ca7fc355b1065dabe5ffe9e43d700d08d7a9dc1c5477` |
+| S3 (admin and Settings authorization) | `70f2a76c012175a97959524847c8185313a3c8dad811bdc71d2608c2` |
+| Settings address | `addr_test1wqqn22d34554454f8zkrahgkx0ln0vakt720uf4tgj8ng2ca9xz8z` |
+| Settings script hash and NFT policy | `013529b1ad295ad2a938ac3edd1633ff37b3b65f94fe26ab448f342b` |
+| Settings asset name (hex) | `73657474696e6773` |
+
+| Confirmed Preprod action | Transaction hash |
+| --- | --- |
+| Register S3 stake credential | `79b95e5823f161bfb12e10c7faae8554a3e0c7d173665b716a38d29a8bcddbd9` |
+| Launch Settings at threshold 2 | `e31e7225d1715cd3bd027b83685d01cca08ae596e357c81731f1683af5718c60` |
+| Propose threshold 1 | `887d3ac46985e0b57d7db51e975669cde1ce2e58ca1e3b53e6619188d9fb92d5` |
+| Apply threshold 1 | `c1f131ea15cfb10ccdfa8038be29c2a3ee7a099760a2c9b7fcbace668faf6653` |
+| Publish final wallet and S3 references (outputs 0 and 1) | `d3e2bbef595b5215ebfae31ca898c70f18aa47a8209c1cd80beff7b19958b4d4` |
+| Create vault | `2dd0543142ffdcdd0ac7bd67a98042d79573116d2862cbc84d8e625e746c2ca6` |
+| Member 0 deposits 5 tADA | `8bfa7603cc253420735571bb5394696cfacdda9b8689d0d071c5d4f4adad7bbc` |
+| Member 1 deposits 5 tADA | `5ecc05c5dca14dcd8e3dbeeadd870e400eaaa7f035c543063bb08ccccf024e39` |
+| Round 0 pays 10 tADA to member 0 | `d383632a272928a2ce59cd61df0cb6dc3cd523d6002a81f8344a548bb1eae63b` |
+
+**Settings timing.** The proposal validity window opened at 16:19:01 UTC and the proposal landed at 16:19:44. The 180-second validity window and 180-second apply delay put the earliest apply at 16:25:01. The harness waited for the chain tip to pass that time before building; apply landed at 16:26:18 (block 5,513,276), 77 seconds after eligibility. The resulting datum held threshold 1 with no pending proposal. This measures a successful apply after the delay, not an on-chain attempt before it.
+
+**Minimum lovelace.** The vault output CBOR is 264 bytes on both create and payout (script address, inline datum and NFT). At 4,310 lovelace per byte in Preprod epoch 330, `(160 + 264) × 4,310 = 1,827,440 lovelace`. The ledger accepted exactly that amount in both outputs. The S1/S3 parameter baked into this test deployment is **2,000,000 lovelace**, a separate value that controls the installment floor, claim and sweep calculations. This test did not validate Close with that parameter.
+
+Chain evidence: Koios Preprod [transaction info](https://preprod.koios.rest/api/v1/tx_info), [transaction CBOR](https://preprod.koios.rest/api/v1/tx_cbor), and [epoch parameters](https://preprod.koios.rest/api/v1/epoch_params).
 
 ## What this is judged against
 
 The protocol specification this build follows is the author's own document and is not in this repository. What follows is a summary, in my own words, of the requirements the code implements, with the section numbers the validators' comments cite at each check.
 
-- **12.2 — the depositor list is exactly `[S2]`.** Only the depositor script may add money to the vault. That rests on the library, so it has to be verified on preprod; if the library cannot express it, the README and the pitch say the funding claim falls, and no code rests on the assumption.
+- **12.2 — the depositor list is exactly `[S2]`.** Only the depositor script may add money to the vault. The two Preprod deposits used this library path; the Preprod run did not test every invalid deposit shape.
 - **15.2 — the state split.** The circle state is S1's entry in the wallet datum's `spenders` map and the per-member counters are S2's entry in its `depositors` map. 15.2(b) records that S2 cannot read S1's status; how that is settled is under [Two points the spec left open](#two-points-the-spec-left-open-and-how-they-are-settled).
 - **18.2 — exactness.** A payout is exactly the pot to `order[r]`, and nothing else leaves the wallet. At Close, shares are computed from what the wallet holds after its own min-ADA is reserved; a share below min-ADA is never paid as an output but merges into `order[0]`'s; if everything left is below N × min-ADA it all goes to `order[0]`; a claim whose entitlement is below min-ADA fails and the money waits for the Close sweep. The consequence is recorded too: an installment below min-ADA makes every payout fail, so creation rejects it.
 - **19.4 — a deposit after an abort is accepted.** S2 cannot see the circle's status, so the deposit lands; the wallet's value rises by exactly the installment, so the vault stays solvent; and that member's entitlement rises by one installment. It is not a second claim: the claimed flag is one-time, and a deposit after that member has claimed goes to the Close sweep.
 - **19.5 — Close while the circle is Active.** The library's close path does not constrain where the money goes in that case. Accepted, because Close needs every member's signature: the protection there is the signatures, not the code.
 - **24.6 — where the counters live.** The counters are S2's entry in the wallet datum's `depositors` map, and S1 reads them from the wallet **input** datum on payout, abort and claim, never from the output.
-- **25.2 — the wallet's own min-ADA is reserved off the top.** `left` is the wallet input's lovelace minus the wallet's own min-ADA, and that reserve joins `order[0]`'s output along with the merged shares, so `order[0]`'s output stays valid even when its own share is zero. The min-ADA parameter is measured from the wallet output as it actually exists on preprod: script address, inline datum and the NFT.
+- **25.2 — the wallet's own min-ADA is reserved off the top.** `left` is the wallet input's lovelace minus the wallet's own min-ADA, and that reserve joins `order[0]`'s output along with the merged shares, so `order[0]`'s output stays valid even when its own share is zero. The ledger minimum and the value baked into this test instance are reported separately above.
 
 ## Known limitations
 
@@ -70,14 +104,12 @@ What the vault does not defend against at all, in four lines:
 - **A deposit after an abort is accepted** and is refundable, but it does not restart the circle (spec 19.4).
 - **The small-balance cutoff can only see the wallet's own value.** Spec 18.2's cutoff includes the transaction's surplus, and a validator cannot see the surplus, so `circle_s3` applies the cutoff to the wallet input's lovelace alone: below N x min-ADA, giving everything to `order[0]` is permitted but not required, and above the line it is refused. Every member signs a Close, so the wider permission cannot move money without all of them.
 - **Dust drifts to `order[0]`.** An entitlement below the wallet's min-ADA cannot be claimed at all; it stays in the wallet and is swept to `order[0]` at Close.
-- **What has and has not confirmed on a chain.** On a Yaci devnet, every action the protocol has confirmed, twenty transactions in one run: the Settings launch, the publish of the wallet script and S3 as reference scripts, the create, a deposit from each member, round 0's payout, then on a second vault the abort and a claim, then on a third vault two rounds of deposits and payouts. No preprod transaction has been submitted, so the ledger-side facts that only preprod settles are open: the real slot config, the measured min-ADA, and the addresses.
 - **What the refused deposit proves, and what it does not.** The suite ends by building a deposit for the round after the last one, with every counter at the last round, and asserting that the build is refused. The refusal does not name which condition inside S2 rejected it. What ties it to the last-round bound is the rest of the same run: that vault accepted the deposits that walked the counters to the last round, so every other condition in that deposit holds, and S2's own unit test pins `round < length(order)` as the bound that fails.
 - **The builder's budget is the ledger's charge.** Each transaction prints the execution units the builder evaluated and the units the indexer recorded for the confirmed hash, and they are equal on every transaction, so the estimates that gated the builds are the ones the chain charged. For scale, on a two-member vault: a deposit is 9,612 bytes and 651,238 lovelace in fees, round 0's payout is 12,196 bytes and 803,389 lovelace, the abort 12,125 bytes and 767,712 lovelace, and a claim 12,190 bytes and 803,121 lovelace.
 - **The S3 hash is reproducible from two public values.** S3 is parameterized by the member list and the min-ADA figure alone, so anyone can recompute the applied hash from those two things and check it against the blueprint, without trusting whoever deployed it. That is also why two vaults with the same members share one S3 instance and one stake credential, which is why the second vault's publish registers no second credential.
 - **A payout or claim allows the fee payer's change output.** The rule is not "exactly one output that is not the wallet", which no real payout can satisfy because the payer always has change. A payout requires one output paying exactly the pot in lovelace and no native asset to `order[round]`, and it bounds the lovelace in non-wallet outputs by the lovelace in non-wallet inputs plus the pot, so the only wallet value reaching any other output is the pot itself. A claim has the same shape with the entitlement in place of the pot. An abort moves the state and no value: the wallet output must hold exactly what the wallet input held, and the fee comes from a non-wallet input. All three also require exactly one input at the wallet's payment credential, so a second UTxO sitting at the wallet address cannot be swept into the same transaction.
 - **The library's pause does not gate the circle.** The Settings instance the wallet reads carries the member list and the M-of-N threshold; library v0.1.0's wallet config has no pause flag, so nothing in the protocol can freeze a running vault. The scaffold's gift card example did have one, which is where the earlier draft of this README got the idea.
 - **Close while Active constrains outputs only through the signatures.** The code does not check where the money goes in that case; every member signing is the whole of the protection (spec 19.5).
-- **min-ADA is not measured on preprod yet.** It is a parameter of S1 and S3, not a literal, and the claim and Close thresholds both depend on it. Until it is measured on preprod and set, those thresholds are a placeholder. This is an explicit unknown, not a silent default. The figure on the Yaci devnet, for a two-member vault datum, is 1,827,440 lovelace; preprod's own figure is what counts and has not been taken.
 
 ## Two points the spec left open, and how they are settled
 
