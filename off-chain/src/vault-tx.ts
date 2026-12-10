@@ -269,14 +269,19 @@ function circleSpendParts(p: {
       }),
     );
   }
-  // The wallet keeps the NFT and everything that was not paid out.
+  // The wallet keeps everything that was not paid out: every native asset it
+  // held, the NFT included, and its lovelace minus the payout. S1 requires the
+  // native assets in and out to be identical, so copying the NFT alone would
+  // drop any other asset the wallet holds.
+  const continuationValue: Asset[] = input.map((asset) =>
+    asset.unit === LOVELACE
+      ? ({ unit: LOVELACE, quantity: (inputLovelace - payoutLovelace).toString() } as Asset)
+      : ({ unit: asset.unit, quantity: asset.quantity } as Asset),
+  );
   parts.push(
     output({
       address: p.vault.walletUtxo.output.address,
-      value: [
-        { unit: LOVELACE, quantity: (inputLovelace - payoutLovelace).toString() } as Asset,
-        { unit: p.vault.scripts.unit, quantity: "1" } as Asset,
-      ],
+      value: continuationValue,
       datum: { type: "inline", data: continuationDatum(p.vault, p.nextState, p.nextCounters) },
     }),
   );
