@@ -16,6 +16,7 @@ import {
   customNetwork,
   deserializeAddress,
   MeshWallet,
+  resolveScriptHash,
   TxBuilder,
   type Asset,
   type BuiltTx,
@@ -93,6 +94,7 @@ async function send(
   await built.sign({ signers: wallets });
   await withDeadline("submit", 120_000, built.submit());
   await waitForTx(provider, built.txHash, address);
+  console.log("CONFIRMED", built.txHash, "bytes", built.txHex ? built.txHex.length / 2 : "n/a");
   return built.txHash;
 }
 
@@ -147,6 +149,19 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
           settings: { policyId: ref.policyId, tokenName: ref.tokenName },
         },
         network,
+      );
+      // The applied hashes move with the seed and the parameters, so the run
+      // prints them: they are the figures a reviewer can compare against the
+      // blueprint.
+      console.log(
+        "APPLIED_HASHES",
+        JSON.stringify({
+          s1: scripts.s1Hash,
+          s2: scripts.s2Hash,
+          s3: scripts.s3Hash,
+          wallet: resolveScriptHash(scripts.walletScript, "V3"),
+          vaultAddress: scripts.vaultAddress,
+        }),
       );
       const chainNow = await chainTime(provider);
       const state = {
