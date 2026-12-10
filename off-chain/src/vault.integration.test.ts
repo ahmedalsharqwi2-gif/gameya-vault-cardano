@@ -25,7 +25,7 @@ import { describe, expect, it } from "vitest";
 
 import { findSettingsUtxo } from "./contract.js";
 import { waitForTx } from "./node.js";
-import { launchWalletSettings, walletSettingsRefFor } from "./settings.js";
+import { chainTime, launchWalletSettings, walletSettingsRefFor } from "./settings.js";
 import { deriveVault } from "./vault.js";
 import { createVaultParts, depositParts, payoutParts, type Vault } from "./vault-tx.js";
 
@@ -139,7 +139,7 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
         },
         network,
       );
-      const chainNow = Number((await provider.fetchBlockLatest()).time) * 1000;
+      const chainNow = await chainTime(provider);
       const state = {
         round: 0,
         order: members,
@@ -186,7 +186,7 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
 
       // 4. Pay round 0's pot to order[0].
       const pot = INSTALLMENT * BigInt(members.length);
-      const now = Number((await provider.fetchBlockLatest()).time) * 1000;
+      const now = await chainTime(provider);
       const vault: Vault = { scripts, walletUtxo, state, counters, settingsUtxo: settingsUtxo! };
       const payout = await builder.build(
         payoutParts({
