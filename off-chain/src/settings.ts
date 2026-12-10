@@ -14,6 +14,7 @@ import {
   type TxWallet,
   type UTxO,
 } from "@meshsdk/core";
+import { walletConfigToData } from "@contracts-library/meshjs";
 import {
   applyParts,
   launchParts,
@@ -200,6 +201,45 @@ export type SettingsInput = {
  * transaction (`await built.sign()` then `await built.submit()`) and the
  * deployment to persist once it is submitted.
  */
+/**
+ * Launch a Settings instance whose `current` value is a smart wallet's M-of-N
+ * config (`WalletConfig { members, threshold }`), which is what the library's
+ * `signed_m_of_n` decodes on every wallet spend. The gift-card shaped
+ * `{ pause_protocol }` value would make every spend fail to decode.
+ */
+export async function launchWalletSettings(
+  input: SettingsInput & { members: string[]; threshold: number; applyDelay?: number },
+): Promise<{ built: BuiltTx; deployment: SettingsDeployment }> {
+  const builder = new TxBuilder({ network: input.network, provider: input.provider });
+  const { utxos, changeAddress } = await builder.readPayer(input.wallet);
+  const seed = utxos[0];
+  if (seed === undefined) throw new Error("No UTxOs found in wallet");
+
+  const authKeyHash = paymentKeyHash(changeAddress);
+  const deployment: SettingsDeployment = {
+    seedUtxo: { txHash: seed.txHash, outputIndex: seed.outputIndex },
+    authKeyHash,
+    applyDelay: input.applyDelay ?? 0,
+  };
+
+  const parts = launchParts({
+    script: settingsScriptFor(deployment),
+    seedUtxo: toMeshUtxo(seed),
+    datum: {
+      current: walletConfigToData({
+        members: input.members,
+        threshold: input.threshold,
+      }),
+      next: null,
+      nextApply: null,
+    },
+    applyAuth: { kind: "key", hash: authKeyHash },
+    networkId: networkConfig(input.network).networkId === 1 ? 1 : 0,
+  });
+  const built = await builder.build(parts, { payer: input.wallet });
+  return { built, deployment };
+}
+
 export async function launchSettings(
   input: SettingsInput & { applyDelay?: number; paused?: boolean },
 ): Promise<{ built: BuiltTx; deployment: SettingsDeployment }> {
