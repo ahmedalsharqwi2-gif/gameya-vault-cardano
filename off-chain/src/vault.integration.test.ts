@@ -9,10 +9,11 @@
 // invocation, so the create transaction carries two signatures, while the
 // payout only needs one (the settings floor).
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 import { config as loadDotenv } from "dotenv";
 import {
+  customNetwork,
   deserializeAddress,
   MeshWallet,
   TxBuilder,
@@ -159,7 +160,29 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
         abortRound: -1,
         claimed: [false, false],
       };
-      const builder = new TxBuilder({ network, provider });
+      // The builder needs the devnet's own slot clock: with a named network it
+      // converts validity times with that network's genesis, which is 141
+      // million slots away from a local devnet, and the node rejects the
+      // transaction as outside its validity interval.
+      const genesisPath =
+        process.env.YACI_GENESIS ??
+        `${process.env.HOME}/.yaci-cli/local-clusters/default/node/genesis/shelley-genesis.json`;
+      const genesis = JSON.parse(readFileSync(genesisPath, "utf8")) as {
+        systemStart: string;
+        slotLength: number;
+        epochLength: number;
+        networkMagic: number;
+      };
+      const devnet = customNetwork({
+        name: "yaci-devnet",
+        networkId: 0,
+        magic: genesis.networkMagic,
+        systemStart: genesis.systemStart,
+        slotLengthMs: Math.round(genesis.slotLength * 1000),
+        epochLength: genesis.epochLength,
+        zeroSlot: 0,
+      });
+      const builder = new TxBuilder({ network: devnet, provider });
 
       // 3. Publish the wallet script and S3 as reference scripts. Bob pays, so
       // the seed UTxO above is still unspent when the create selects inputs.
