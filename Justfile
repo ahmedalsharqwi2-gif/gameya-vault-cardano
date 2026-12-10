@@ -33,6 +33,9 @@ test-integration:
     @echo '{{BOLD + CYAN}}▶ devnet · integration test · Yaci DevKit{{NORMAL}}'
     @just -f devnet/Justfile test
 
+test-frontend:
+    node --test frontend/chain.test.mjs
+
 # --- Aggregate tasks ---
 build: build-on-chain build-off-chain
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'
@@ -40,7 +43,7 @@ build: build-on-chain build-off-chain
 # Build the blueprint first (consumers read ../blueprint/plutus.json), then run
 # each component's tests in role order. A fullstack `protocol` component is the
 # blueprint producer, so it builds and tests first.
-test: build-on-chain test-on-chain test-off-chain test-integration
+test: build-on-chain test-on-chain test-off-chain test-frontend test-integration
     @echo '{{BOLD + BLACK + BG_GREEN}}  ✓  All tests passed  {{NORMAL}}'
 
 clean:
@@ -49,3 +52,7 @@ clean:
     just -f devnet/Justfile clean
     rm -f blueprint/plutus.json
     @echo '{{BOLD + GREEN}}✓ Clean complete{{NORMAL}}'
+
+# Live, read-only view of the published Preprod deployment (Node 22+).
+frontend:
+    node frontend/server.mjs

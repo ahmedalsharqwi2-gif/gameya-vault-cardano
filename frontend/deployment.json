@@ -1,0 +1,19 @@
+{
+  "scripts": {
+    "s1Hash": "76c8c933cd73c2bd7ed1075bde977e7cb8cb856452b090a194ce8b47",
+    "s2Hash": "312baa1186d9ca7fc355b1065dabe5ffe9e43d700d08d7a9dc1c5477",
+    "s3Hash": "70f2a76c012175a97959524847c8185313a3c8dad811bdc71d2608c2",
+    "walletHash": "3590e34a4c6cc2e7bc30ad9e485cf9e15a3546cb4f8a31d2d13ae40e",
+    "vaultAddress": "addr_test1wq6epc62f3kv9eauxzkeujzul8s45d2xed8c5vwj6yawgrsj9v8wp"
+  },
+  "ref": {
+    "policyId": "013529b1ad295ad2a938ac3edd1633ff37b3b65f94fe26ab448f342b",
+    "tokenName": "73657474696e6773"
+  },
+  "txs": {
+    "create": "2dd0543142ffdcdd0ac7bd67a98042d79573116d2862cbc84d8e625e746c2ca6",
+    "deposit0": "8bfa7603cc253420735571bb5394696cfacdda9b8689d0d071c5d4f4adad7bbc",
+    "deposit1": "5ecc05c5dca14dcd8e3dbeeadd870e400eaaa7f035c543063bb08ccccf024e39",
+    "payout": "d383632a272928a2ce59cd61df0cb6dc3cd523d6002a81f8344a548bb1eae63b"
+  }
+}

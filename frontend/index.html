@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A live, read-only view of the Gameya Vault deployment on Cardano Preprod.">
+  <title>Gameya Vault | Preprod proof</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="wordmark"><span lang="ar" dir="rtl">جمعية</span><span>Gameya Vault</span></div>
+      <span class="tag">Cardano Preprod</span>
+    </header>
+    <div class="intro">
+      <p class="eyebrow">Rotation 01 / proof of settlement</p>
+      <h1>Two people put in.<br>One pot pays out.</h1>
+      <p class="lede">A gameya is a rotating savings circle. Members put in an equal amount and take turns receiving the pot. Follow this two-member test vault from its first contribution to its first payout.</p>
+    </div>
+    <div class="toolbar"><p id="status" role="status">Reading Preprod via Koios…</p><button id="refresh" type="button">Refresh chain data</button></div>
+    <div id="view" hidden>
+      <section aria-labelledby="vault-heading">
+        <h2 id="vault-heading">Current vault</h2>
+        <dl id="stats" class="stats"></dl>
+        <div id="members" class="members"></div>
+      </section>
+      <section aria-labelledby="timeline-heading">
+        <h2 id="timeline-heading">Round 0 on chain</h2>
+        <p class="muted">Each step shows the balance left in the vault after the transaction. Select a step to see its block and transaction hash.</p>
+        <div id="timeline" class="timeline"></div>
+      </section>
+      <section aria-labelledby="ids-heading"><h2 id="ids-heading">Deployment identifiers</h2><dl id="ids" class="ids"></dl></section>
+    </div>
+    <footer>Read-only. No real ADA, wallet connections, or transaction signing. The live demo covers create, contributions and round 0 payout.</footer>
+  </main>
+</body>
+</html>

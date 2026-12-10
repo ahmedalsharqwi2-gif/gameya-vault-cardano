@@ -2,13 +2,13 @@
 
 **A جمعية (gameya) on Cardano: a rotating savings circle where the pot is real and the rules are enforced by the chain.**
 
-A gameya is the savings circle most Egyptian households already run: a fixed group pays an instalment every round, and one member takes the whole pot each round until everyone has had it. It works because everyone trusts the person holding the money. This project replaces that trust with a validator: members deposit on-chain, the payout order is fixed at creation, and a member who stops paying can be removed by the others instead of the circle collapsing.
+A gameya is a rotating savings circle familiar in Egypt. A fixed group pays an installment every round, and a different member takes the pot each time. Gameya Vault puts the pot, rotation order and contribution counters on Cardano. A missed contribution can lead to an abort and claims under the tested rules; this version does not replace or expel members.
 
 Built for the Cardano DevX Hackathon, 10-13 December 2026, with [cardano-init](https://github.com/input-output-hk/cardano-init) and [ContractsLibrary](https://github.com/input-output-hk/contracts-library).
 
 ## Status
 
-Honest state of the repository, kept current. Last updated 10 December 2026.
+Honest state of the repository, kept current. Last updated 11 December 2026.
 
 ### Built and tested, on-chain
 
@@ -27,7 +27,7 @@ The state layout follows the frozen spec's v5.2+ split: the circle state is S1's
 
 `.github/workflows/ci.yml` runs `just build` and `just test` on every push, with the devnet step made mandatory (`CARDANO_INIT_REQUIRE_DEVNET=1`) so a missing devnet fails the run instead of skipping quietly. `just build` compiles the validators and regenerates `blueprint/plutus.json`, so the blueprint in the tree is the one the current source produces.
 
-The devnet step starts a throwaway Yaci devnet and runs two things against it: `devnet/integration.test.mjs`, which checks that the Blockfrost-compatible indexer serves a latest block and that the blueprint parses, and then the off-chain suite with `VAULT_E2E=1`, which is the whole protocol. That suite is twelve unit tests plus two devnet tests: the circle from launch to payout, then a second and a third vault carrying the abort, the claim and the deposit that must be refused, and a Settings instance whose threshold can only be changed when every member signs. A green run means those transactions were accepted by a node, not that a script was type-checked.
+The devnet step starts a throwaway Yaci devnet and runs two things against it: `devnet/integration.test.mjs`, which checks that the Blockfrost-compatible indexer serves a latest block and that the blueprint parses, and then the off-chain suite with `VAULT_E2E=1` against that node. That suite is twelve unit tests plus two devnet tests: the circle from launch to payout, then a second and a third vault carrying the abort, the claim and the deposit that must be refused, and a Settings instance whose threshold can only be changed when every member signs. A green run means those transactions were accepted by a node, not that a script was type-checked.
 
 This repository's run history starts with its first commit. Before it, the same tree ran on a private working repository: green on the generated cardano-init template alone (commit `1f0ef74`), then green with S1 in the tree (commit `2108571`), and one failure on an abandoned v4 deposit design (commit `9c5553a`) that was removed in the next commit. Those runs are not linked here, because that repository is retired; the runs that count are the ones in this repository's Actions tab.
 
@@ -36,9 +36,10 @@ The first green run in this repository was [run 3](https://github.com/ahmedalsha
 ### What is built, and what is not
 
 - Off-chain transaction builders: all six actions are built. `off-chain/src/vault-tx.ts` has `createVaultParts`, `depositParts`, `payoutParts`, `abortParts`, `claimParts` and `closeVaultParts`, and `off-chain/src/vault.ts` derives the four scripts and their addresses from the vault's parameters.
-- A devnet end-to-end test: `off-chain/src/vault.integration.test.ts` drives a Yaci devnet through the whole protocol, and `off-chain/src/settings-auth.integration.test.ts` proves the Settings authority. Both run in `ci.yml` on every push, and both pass.
+- A devnet end-to-end test: `off-chain/src/vault.integration.test.ts` drives a Yaci devnet through create, deposit, payout, abort and claim, and `off-chain/src/settings-auth.integration.test.ts` proves the Settings authority. Both run in `ci.yml` on every push, and both pass.
 - A two-member deployment on Cardano Preprod, with the addresses, applied script hashes and confirmed transactions below.
-- The frontend, and the pitch.
+- A read-only frontend that reads the current vault and round-0 transaction evidence from Cardano Preprod. It does not connect a wallet or submit transactions.
+- The business-model proposal is in [Pitch PDF](PITCH.pdf).
 
 **Twenty transactions confirmed in the Yaci devnet suite.** The suite exercises Settings authorization, the round flow, abort and claim, and two rounds of a third vault. It also checks that the builder refuses a deposit for a round beyond the end of the rotation.
 
@@ -76,7 +77,7 @@ Two test wallets used 5 tADA installments. The two deposits and the 10 tADA payo
 
 Chain evidence: Koios Preprod [transaction info](https://preprod.koios.rest/api/v1/tx_info), [transaction CBOR](https://preprod.koios.rest/api/v1/tx_cbor), and [epoch parameters](https://preprod.koios.rest/api/v1/epoch_params).
 
-## What this is judged against
+## Implementation notes
 
 The protocol specification this build follows is the author's own document and is not in this repository. What follows is a summary, in my own words, of the requirements the code implements, with the section numbers the validators' comments cite at each check.
 
@@ -90,7 +91,7 @@ The protocol specification this build follows is the author's own document and i
 
 ## Known limitations
 
-Named here before a reviewer finds them.
+Known limits of the current protocol.
 
 What the vault does not defend against at all, in four lines:
 
@@ -128,12 +129,34 @@ Solo entry: **Ahmed Alsharqwi**.
 
 ## Build
 
+See the verified [build and required devnet run for the validator baseline](https://github.com/ahmedalsharqwi2-gif/gameya-vault-cardano/actions/runs/48586760275).
+
 ```bash
 just build    # build every component, on-chain first so the blueprint exists
-just test     # run the whole suite; requires a devnet for the integration test
+CARDANO_INIT_REQUIRE_DEVNET=1 VAULT_E2E=1 just test # include the required devnet checks
 ```
 
-The devnet test needs the Yaci DevKit (`npm install -g @bloxbean/yaci-devkit`) and passes vacuously without it, so CI sets `CARDANO_INIT_REQUIRE_DEVNET=1` to make a missing devnet a failure rather than a green skip.
+The full test run needs [Yaci DevKit](https://github.com/bloxbean/yaci-devkit) (`npm install -g @bloxbean/yaci-devkit@0.12`). `CARDANO_INIT_REQUIRE_DEVNET=1` makes a missing devnet a failure, and `VAULT_E2E=1` runs the vault and Settings integration tests against it. If your local Yaci configuration puts its indexer on a non-default port, set `YACI_STORE_PORT` to the same port when running the tests. CI uses the default 8080.
+
+## Preprod frontend
+
+With Node.js 22+ and `just` installed, run from the repository root:
+
+```bash
+just frontend
+```
+
+Open `http://127.0.0.1:4173`. No package install or wallet is needed. The page shows the current unspent vault output, round, counters and Settings threshold, plus the four confirmed transactions from create to payout. Values are in test ADA. It does not sign, send transactions or use mainnet.
+
+By default it uses public Koios Preprod, which may rate-limit requests. To use your own Preprod provider token, copy `frontend/.env.example` to `frontend/.env.local` and set `KOIOS_API_KEY`, or export it before running the same command. The token stays on the local server and is sent only to `https://preprod.koios.rest/api/v1`. `FRONTEND_PORT` changes the local port.
+
+## Original work and reused components
+
+| Origin | Scope |
+| --- | --- |
+| Pre-contest planning | Gameya Vault was discussed and the circle rules were drafted before the coding window. The design is not represented as in-window implementation. |
+| cardano-init and upstream code | The generated root commit `e7cec1e` includes the example gift-card project and the build, test and devnet scaffold. ContractsLibrary supplies the smart-wallet and Settings primitives; MeshJS supplies off-chain transaction tooling. Versions are pinned in `on-chain/aiken.toml` and `off-chain/package.json`. |
+| Contest-window implementation | The circle validators and state, their tests, transaction builders, integration tests, Preprod deployment and dashboard were implemented during the hackathon. The repository history preserves the original commit dates, including commits migrated from the initial working repository. |
 
 
 ## Architecture
@@ -141,7 +164,7 @@ The devnet test needs the Yaci DevKit (`npm install -g @bloxbean/yaci-devkit`) a
 ```
 gameya-vault/
 ├── Justfile                    # Task orchestration
-├── AGENTS.md                   # Guidance for AI coding agents (CLAUDE.md imports it)
+├── frontend/                   # Read-only Preprod dashboard
 ├── on-chain/                   # Aiken
 ├── off-chain/                  # MeshJS (TypeScript)
 ├── devnet/                     # Yaci DevKit (TypeScript)
@@ -190,7 +213,7 @@ on-chain/validators/circle_s3.ak    S3: the admin, all members sign, Close sweep
 
 ```bash
 just build-on-chain   # aiken build, writes blueprint/plutus.json
-just test-on-chain    # aiken check, runs the 56 unit tests
+just test-on-chain    # aiken check, runs all 70 checks
 ```
 
 The cardano-init scaffold's own `giftcard` example is still in `on-chain/validators/giftcard.ak` with its tests, which is why the check count is 63 rather than 56. It is the untouched template example: none of it is part of the vault, and it is kept only because the scaffold's devnet smoke test drives it.
