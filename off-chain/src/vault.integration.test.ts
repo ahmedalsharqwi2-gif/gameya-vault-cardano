@@ -30,6 +30,8 @@ import { waitForTx, withDeadline } from "./node.js";
 import { chainTime, launchWalletSettings, walletSettingsRefFor } from "./settings.js";
 import { deriveVault } from "./vault.js";
 import {
+  abortParts,
+  claimParts,
   createVaultParts,
   depositParts,
   payoutParts,
@@ -284,6 +286,148 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
       const after = await vaultUtxo(provider, scripts.vaultAddress, scripts.unit);
       expect(after.input.txHash).toBe(payoutHash);
       expect(payoutHash).toMatch(/^[0-9a-f]{64}$/);
+
+      // 7. A second vault whose round is ten seconds long, so the abort window
+      // closes inside this run. Abort must move the state and no value: the fee
+      // comes from the payer's own input. The claim after it pays one
+      // entitlement with that payer's change output alongside.
+      const seed2: UTxO = (await provider.fetchAddressUTxOs(aliceAddress))[0]!;
+      const scripts2 = deriveVault(
+        {
+          members,
+          minAda: MIN_ADA,
+          seed: { txHash: seed2.input.txHash, outputIndex: seed2.input.outputIndex },
+          settings: { policyId: ref.policyId, tokenName: ref.tokenName },
+        },
+        network,
+      );
+      const state2 = {
+        round: 0,
+        order: members,
+        installment: INSTALLMENT,
+        periodMs: 10_000,
+        startMs: await chainTime(provider),
+        graceMs: 0,
+        status: "Active" as const,
+        abortRound: -1,
+        claimed: [false, false],
+      };
+      const published2 = await withDeadline(
+        "second publish build",
+        180_000,
+        builder.build(
+          publishScriptsParts({ address: bobAddress, scripts: scripts2, members }),
+          { payer: bob },
+        ),
+      );
+      await send(published2, [alice, bob], provider, bobAddress);
+      const refOut2 = (label: string) => {
+        const entry = published2.outputs.find((out) => out.label === label);
+        if (entry === undefined) throw new Error(`no ${label} output in the second publish tx`);
+        return { txHash: published2.txHash, outputIndex: entry.outputIndex };
+      };
+      const create2 = await withDeadline(
+        "second create build",
+        180_000,
+        builder.build(
+          createVaultParts({
+            scripts: scripts2,
+            seedUtxo: seed2,
+            state: state2,
+            counters: [-1, -1],
+            networkId: 0,
+            references: { wallet: refOut2(REF_WALLET), admin: refOut2(REF_ADMIN) },
+          }),
+          { payer: alice },
+        ),
+      );
+      await send(create2, [alice, bob], provider, aliceAddress);
+
+      let walletUtxo2 = await vaultUtxo(provider, scripts2.vaultAddress, scripts2.unit);
+      let counters2 = [-1, -1];
+      for (let index = 0; index < members.length; index += 1) {
+        const vault2: Vault = {
+          scripts: scripts2,
+          walletUtxo: walletUtxo2,
+          state: state2,
+          counters: counters2,
+          settingsUtxo: settingsUtxo!,
+        };
+        const deposit2 = await withDeadline(
+          `second vault deposit ${index} build`,
+          180_000,
+          builder.build(depositParts({ vault: vault2, memberIndex: index, installment: INSTALLMENT }), {
+            payer: depositors[index]!,
+          }),
+        );
+        const address = await depositors[index]!.getChangeAddress();
+        await send(deposit2, [depositors[index]!], provider, address);
+        counters2 = counters2.map((value, at) => (at === index ? 0 : value));
+        walletUtxo2 = await vaultUtxo(provider, scripts2.vaultAddress, scripts2.unit);
+      }
+
+      // Let the round's window close (period plus the zero grace) before the
+      // abort, which S1 allows only after it.
+      const windowClosesAt = state2.startMs + state2.periodMs + state2.graceMs;
+      for (let attempt = 0; attempt < 45; attempt += 1) {
+        if ((await chainTime(provider)) > windowClosesAt + 2_000) break;
+        await wait(1_000);
+      }
+      const abortedVault: Vault = {
+        scripts: scripts2,
+        walletUtxo: walletUtxo2,
+        state: state2,
+        counters: counters2,
+        settingsUtxo: settingsUtxo!,
+      };
+      const tip2 = Number((await provider.fetchLatestBlock()).slot);
+      const abort = await withDeadline(
+        "abort build",
+        180_000,
+        builder.build(
+          abortParts({
+            vault: abortedVault,
+            round: 0,
+            signers: [members[0]!],
+            validFromSlot: tip2,
+            validUntilSlot: tip2 + 120,
+          }),
+          { payer: alice },
+        ),
+      );
+      const abortHash = await send(abort, [alice], provider, aliceAddress);
+      expect(abortHash).toMatch(/^[0-9a-f]{64}$/);
+
+      // The abort moved no value: the wallet holds exactly what it held, and
+      // the fee came out of alice's own input.
+      const afterAbort = await vaultUtxo(provider, scripts2.vaultAddress, scripts2.unit);
+      const lovelaceOf = (utxo: UTxO) =>
+        BigInt(utxo.output.amount.find((asset) => asset.unit === "lovelace")!.quantity);
+      expect(lovelaceOf(afterAbort)).toBe(lovelaceOf(walletUtxo2));
+
+      const tip3 = Number((await provider.fetchLatestBlock()).slot);
+      const claim = await withDeadline(
+        "claim build",
+        180_000,
+        builder.build(
+          claimParts({
+            vault: {
+              ...abortedVault,
+              walletUtxo: afterAbort,
+              state: { ...state2, status: "Aborted", abortRound: 0 },
+            },
+            index: 0,
+            memberAddress: aliceAddress,
+            entitlement: INSTALLMENT,
+            signers: [members[0]!],
+            validFromSlot: tip3,
+            validUntilSlot: tip3 + 120,
+          }),
+          { payer: alice },
+        ),
+      );
+      const claimHash = await send(claim, [alice], provider, aliceAddress);
+      expect(claimHash).toMatch(/^[0-9a-f]{64}$/);
     },
     900_000,
   );
