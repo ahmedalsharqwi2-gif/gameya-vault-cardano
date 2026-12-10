@@ -25,12 +25,9 @@ The state layout follows the frozen spec's v5.2+ split: the circle state is S1's
 
 ### Continuous integration
 
-`.github/workflows/ci.yml` runs `just build` and `just test` on every push, with the devnet step made mandatory (`CARDANO_INIT_REQUIRE_DEVNET=1`) so a missing devnet fails the run instead of skipping quietly.
+`.github/workflows/ci.yml` runs `just build` and `just test` on every push, with the devnet step made mandatory (`CARDANO_INIT_REQUIRE_DEVNET=1`) so a missing devnet fails the run instead of skipping quietly. `just build` compiles the validators and regenerates `blueprint/plutus.json`, so the blueprint in the tree is the one the current source produces.
 
-Two facts, kept apart on purpose:
-
-- The **generated cardano-init template** went green first: [run 1](https://github.com/ahmedalsharqwi2-gif/gameya-vault/actions/runs/48541576068), commit `1f0ef74`. That run covered the scaffold's gift card example and its tests, and no vault code. It says nothing about this project.
-- The first green run with a **project validator** in the tree was [run 5](https://github.com/ahmedalsharqwi2-gif/gameya-vault/actions/runs/48548049226), commit `2108571` (S1), and [run 6](https://github.com/ahmedalsharqwi2-gif/gameya-vault/actions/runs/48550542692), commit `b06a588`, was green with S1 in the tree. [Run 4](https://github.com/ahmedalsharqwi2-gif/gameya-vault/actions/runs/48545967502), commit `9c5553a`, failed: that commit carried the abandoned v4 deposit design, which was removed in `2108571`.
+This repository's run history starts with its first commit. Before it, the same tree ran on a private working repository: green on the generated cardano-init template alone (commit `1f0ef74`), then green with S1 in the tree (commit `2108571`), and one failure on an abandoned v4 deposit design (commit `9c5553a`) that was removed in the next commit. Those runs are not linked here, because that repository is retired; the runs that count are the ones in this repository's Actions tab.
 
 ### Not built yet
 
