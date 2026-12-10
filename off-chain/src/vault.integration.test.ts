@@ -9,11 +9,10 @@
 // invocation, so the create transaction carries two signatures, while the
 // payout only needs one (the settings floor).
 
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 
 import { config as loadDotenv } from "dotenv";
 import {
-  cloneTxBuilderBody,
   deserializeAddress,
   MeshWallet,
   TxBuilder,
@@ -26,7 +25,7 @@ import { describe, expect, it } from "vitest";
 
 import { findSettingsUtxo } from "./contract.js";
 import { waitForTx } from "./node.js";
-import { launchWalletSettings, settingsRefFor } from "./settings.js";
+import { launchWalletSettings, walletSettingsRefFor } from "./settings.js";
 import { deriveVault } from "./vault.js";
 import { createVaultParts, depositParts, payoutParts, type Vault } from "./vault-tx.js";
 
@@ -125,7 +124,7 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
         threshold: 1,
       });
       await send(launched.built, [alice], provider, aliceAddress);
-      const ref = settingsRefFor(launched.deployment, 0);
+      const ref = walletSettingsRefFor(launched.deployment, 0);
       const settingsUtxo = await findSettingsUtxo(provider, ref);
       expect(settingsUtxo).toBeDefined();
 
@@ -160,36 +159,6 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
         counters: [-1, -1],
         networkId: 0,
       });
-      // TEMPORARY DIAGNOSTIC: dump what the builder assembled, so a failing
-      // evaluation can be read instead of guessed at. Removed once diagnosed.
-      const probe = new TxBuilder({ network, provider });
-      try {
-        await probe.build(createParts, { payer: alice });
-      } catch (probeError) {
-        writeFileSync("/tmp/vault-diag-error.txt", String(probeError));
-      }
-      const body = cloneTxBuilderBody(probe) as unknown as {
-        outputs?: { address?: string; amount?: { unit: string; quantity: string }[] }[];
-        mint?: unknown;
-        certificates?: unknown;
-        withdrawals?: unknown;
-        inputs?: { type?: string; txIn?: { txHash?: string; txIndex?: number } }[];
-      };
-      writeFileSync(
-        "/tmp/vault-diag.json",
-        "DIAGNOSTIC " +
-          JSON.stringify({
-            outputs: (body.outputs ?? []).map((out, index) => ({
-              index,
-              address: out.address,
-              units: (out.amount ?? []).map((asset) => asset.unit),
-            })),
-            mint: body.mint,
-            certificates: body.certificates,
-            withdrawals: body.withdrawals,
-            inputs: body.inputs,
-          }),
-      );
       const create = await builder.build(createParts, { payer: alice });
       await send(create, [alice, bob], provider, aliceAddress);
 

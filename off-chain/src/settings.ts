@@ -23,6 +23,7 @@ import {
   SETTINGS_TOKEN_NAME,
   type SettingsDatum,
   type SettingsParams,
+  settingsScript,
   settingsScriptAddress,
   settingsTypedScript,
 } from "@contracts-library/meshjs";
@@ -223,7 +224,7 @@ export async function launchWalletSettings(
   };
 
   const parts = launchParts({
-    script: settingsScriptFor(deployment),
+    script: walletSettingsScriptFor(deployment),
     seedUtxo: toMeshUtxo(seed),
     datum: {
       current: walletConfigToData({
@@ -271,6 +272,29 @@ export async function launchSettings(
 }
 
 /** A launched Settings instance: read it, propose a change, apply it. */
+/**
+ * The Settings script a wallet-config instance runs on: the **reference**
+ * contract, not the typed fork. `settings_typed` only accepts a value shaped
+ * `Constr(0, [_])`, and a wallet's `WalletConfig { members, threshold }` is
+ * `Constr(0, [_, _])`, so the typed fork rejects it at mint.
+ */
+export function walletSettingsScriptFor(deployment: SettingsDeployment) {
+  return settingsScript(settingsParams(deployment));
+}
+
+/** The NFT, address and policy id of a wallet-config Settings instance. */
+export function walletSettingsRefFor(
+  deployment: SettingsDeployment,
+  networkId: number,
+): SettingsRef {
+  const script = walletSettingsScriptFor(deployment);
+  return {
+    policyId: resolveScriptHash(script.code, script.version),
+    tokenName: SETTINGS_TOKEN_NAME,
+    address: settingsScriptAddress(script, networkId),
+  };
+}
+
 export class ProtocolSettings {
   readonly ref: SettingsRef;
   private readonly input: SettingsInput;
