@@ -221,7 +221,8 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
 
       // 6. Pay round 0's pot to order[0].
       const pot = INSTALLMENT * BigInt(members.length);
-      const now = await chainTime(provider);
+      const tip = await provider.fetchLatestBlock();
+      const tipSlot = Number(tip.slot);
       const vault: Vault = { scripts, walletUtxo, state, counters, settingsUtxo: settingsUtxo! };
       const payout = await withDeadline(
         "payout build",
@@ -233,8 +234,8 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
             payeeAddress: aliceAddress,
             pot,
             signers: [members[0]!],
-            validFrom: now,
-            validUntil: now + 120_000,
+            validFromSlot: tipSlot,
+            validUntilSlot: tipSlot + 120,
           }),
           { payer: alice },
         ),

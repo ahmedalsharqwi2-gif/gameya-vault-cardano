@@ -237,9 +237,15 @@ function circleSpendParts(p: {
   payout: { address: string; lovelace: bigint } | null;
   nextState: CircleState;
   nextCounters: number[];
-  /** S1 checks the round's window against the transaction's validity range. */
-  validFrom: number;
-  validUntil: number;
+  /**
+   * S1 checks the round's window against the transaction's validity range. The
+   * bounds are slot numbers, not POSIX times: a time is converted to a slot with
+   * the builder's network slot config, which does not match a local devnet, and
+   * the ledger would then reject the transaction as outside its own validity
+   * interval. A slot is the same slot everywhere.
+   */
+  validFromSlot: number;
+  validUntilSlot: number;
 }): PartEntry[] {
   const input = p.vault.walletUtxo.output.amount;
   const inputLovelace = BigInt(
@@ -259,7 +265,13 @@ function circleSpendParts(p: {
       redeemer: { data: walletSpendRedeemer() },
     }),
     referenceInput({ utxo: p.vault.settingsUtxo }),
-    validity({ from: p.validFrom, until: p.validUntil }),
+    // The slot form of the validity part: `validity({ from, until })` takes
+    // POSIX times and converts them with the builder's network slot config.
+    {
+      kind: "validity",
+      invalidBefore: String(p.validFromSlot),
+      invalidHereafter: String(p.validUntilSlot),
+    } as unknown as PartEntry,
   ];
   if (p.payout !== null) {
     parts.push(
@@ -295,8 +307,8 @@ export function payoutParts(p: {
   payeeAddress: string;
   pot: bigint;
   signers: string[];
-  validFrom: number;
-  validUntil: number;
+  validFromSlot: number;
+  validUntilSlot: number;
 }): PartEntry[] {
   return circleSpendParts({
     vault: p.vault,
@@ -305,8 +317,8 @@ export function payoutParts(p: {
     payout: { address: p.payeeAddress, lovelace: p.pot },
     nextState: { ...p.vault.state, round: p.round + 1 },
     nextCounters: p.vault.counters,
-    validFrom: p.validFrom,
-    validUntil: p.validUntil,
+    validFromSlot: p.validFromSlot,
+    validUntilSlot: p.validUntilSlot,
   });
 }
 
@@ -315,8 +327,8 @@ export function abortParts(p: {
   vault: Vault;
   round: number;
   signers: string[];
-  validFrom: number;
-  validUntil: number;
+  validFromSlot: number;
+  validUntilSlot: number;
 }): PartEntry[] {
   return circleSpendParts({
     vault: p.vault,
@@ -325,8 +337,8 @@ export function abortParts(p: {
     payout: null,
     nextState: { ...p.vault.state, status: "Aborted", abortRound: p.round },
     nextCounters: p.vault.counters,
-    validFrom: p.validFrom,
-    validUntil: p.validUntil,
+    validFromSlot: p.validFromSlot,
+    validUntilSlot: p.validUntilSlot,
   });
 }
 
@@ -337,8 +349,8 @@ export function claimParts(p: {
   memberAddress: string;
   entitlement: bigint;
   signers: string[];
-  validFrom: number;
-  validUntil: number;
+  validFromSlot: number;
+  validUntilSlot: number;
 }): PartEntry[] {
   const claimed = [...p.vault.state.claimed];
   claimed[p.index] = true;
@@ -349,8 +361,8 @@ export function claimParts(p: {
     payout: { address: p.memberAddress, lovelace: p.entitlement },
     nextState: { ...p.vault.state, claimed },
     nextCounters: p.vault.counters,
-    validFrom: p.validFrom,
-    validUntil: p.validUntil,
+    validFromSlot: p.validFromSlot,
+    validUntilSlot: p.validUntilSlot,
   });
 }
 
