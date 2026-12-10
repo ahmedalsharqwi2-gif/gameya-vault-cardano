@@ -1,0 +1,43 @@
+name: ci
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install just
+        run: |
+          curl -sSL https://github.com/casey/just/releases/download/1.59.0/just-1.59.0-x86_64-unknown-linux-musl.tar.gz \
+            | tar xz -C /usr/local/bin just
+          just --version
+
+      - name: Install aiken
+        run: |
+          npm install -g @aiken-lang/aikup
+          aikup install v1.1.24
+          echo "$HOME/.aiken/bin" >> "$GITHUB_PATH"
+
+      - name: Install yaci devkit
+        run: npm install -g @bloxbean/yaci-devkit@0.12
+
+      - name: Build
+        run: just build
+
+      - name: Test, devnet required
+        env:
+          CARDANO_INIT_REQUIRE_DEVNET: "1"
+        run: just test
