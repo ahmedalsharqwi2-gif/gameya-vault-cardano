@@ -1,6 +1,9 @@
 import {
   type BuiltTx,
+  certificate,
   type Data,
+  guard,
+  type PartEntry,
   deserializeAddress,
   deserializeDatum,
   type IFetcher,
@@ -14,7 +17,7 @@ import {
   type TxWallet,
   type UTxO,
 } from "@meshsdk/core";
-import { walletConfigToData } from "@contracts-library/meshjs";
+import { type Credential, type ScriptAuthorizer, walletConfigToData } from "@contracts-library/meshjs";
 import {
   applyParts,
   launchParts,
@@ -71,7 +74,79 @@ export type SettingsDeployment = {
   authKeyHash: string;
   /** Minimum ms between a proposal's validity window and its apply. */
   applyDelay: number;
+  /**
+   * A script that authorizes propose and apply instead of `authKeyHash`. The
+   * library satisfies a script credential with a withdraw-0 from that script,
+   * so the script must have a branch that accepts an approval redeemer.
+   */
+  authScript?: SettingsAuthScript;
 };
+
+/** A script credential for the Settings instance, with the witness it needs. */
+export type SettingsAuthScript = {
+  /** The script's hash: what the Settings script is parameterized with. */
+  hash: string;
+  /** The same script as CBOR hex, so the library can inline the withdraw-0. */
+  scriptCbor: string;
+  /** The redeemer the script accepts for an approval. */
+  redeemer: Data;
+  /**
+   * The key hashes that must sign. The library adds no required signer for a
+   * script credential, and the script's own check (S3's `all_signed`) reads the
+   * transaction's signatories, which are empty before the transaction is
+   * signed: the local evaluator would then reject the transaction it is asked to
+   * build. Naming them here puts them in as required signers, which is also what
+   * the chain enforces.
+   */
+  requiredSigners: string[];
+  /**
+   * Register the script's stake credential in the launch, which a withdraw-0
+   * needs on Conway (`ConwayWithdrawalsMissingAccounts`). Pass false when the
+   * credential already exists from an earlier transaction.
+   */
+  registerStake?: boolean;
+};
+
+/** The credential the Settings script checks on propose and apply. */
+function authCredential(deployment: SettingsDeployment): Credential {
+  return deployment.authScript === undefined
+    ? { kind: "key", hash: deployment.authKeyHash }
+    : { kind: "script", hash: deployment.authScript.hash };
+}
+
+/** The required signers a script credential's own check reads. */
+function authSignerParts(deployment: SettingsDeployment): PartEntry[] {
+  return (deployment.authScript?.requiredSigners ?? []).map((keyHash) =>
+    guard.pubKey({ keyHash }),
+  );
+}
+
+/**
+ * The certificate that registers the authorizing script's stake credential. A
+ * withdraw-0 from a reward account that does not exist yet is refused before
+ * the script runs, so the launch carries the registration.
+ */
+function authStakeParts(deployment: SettingsDeployment): PartEntry[] {
+  const script = deployment.authScript;
+  if (script === undefined || script.registerStake === false) return [];
+  return [
+    certificate.stakeRegistration({
+      stake: { type: "SCRIPT" as const, value: script.hash },
+      witness: {
+        plutus: { code: script.scriptCbor, version: "V3" },
+        redeemer: { data: mConStr0([]) },
+      },
+    }),
+  ];
+}
+
+/** The withdraw-0 that satisfies a script credential, if the auth is a script. */
+function authAuthorizer(deployment: SettingsDeployment): ScriptAuthorizer | undefined {
+  const script = deployment.authScript;
+  return script === undefined
+    ? undefined
+    : { scriptCbor: script.scriptCbor, scriptHash: script.hash, redeemer: script.redeemer };
+}
 
 /** The current value and any pending proposal. */
 export type SettingsState = {
@@ -81,7 +156,7 @@ export type SettingsState = {
 
 /** The contracts-library parameters of a deployment. */
 export function settingsParams(deployment: SettingsDeployment): SettingsParams {
-  const auth = { kind: "key", hash: deployment.authKeyHash } as const;
+  const auth = authCredential(deployment);
   return {
     seedUtxo: deployment.seedUtxo,
     proposeAuth: auth,
@@ -149,6 +224,29 @@ function decodeOption(value: PlutusJson | undefined): PlutusJson | null {
 }
 
 /** Decode the Settings UTxO's inline datum. */
+/**
+ * CBOR JSON as `deserializeDatum` returns it (`constructor`/`int`/`bytes`/`list`)
+ * to the `Data` shape the transaction parts take (`alternative`, numbers and
+ * strings bare). The two are not interchangeable, and passing one where the
+ * other is expected fails deep inside the serialiser.
+ */
+export function toMeshData(value: unknown): Data {
+  const record = value as {
+    constructor?: number;
+    int?: number | bigint;
+    bytes?: string;
+    list?: unknown[];
+    fields?: unknown[];
+  };
+  if (record.int !== undefined) return Number(record.int);
+  if (record.bytes !== undefined) return record.bytes;
+  if (record.list !== undefined) return record.list.map(toMeshData);
+  return {
+    alternative: Number(record.constructor ?? 0),
+    fields: (record.fields ?? []).map(toMeshData),
+  };
+}
+
 export function decodeSettings(datumCbor: string): {
   state: SettingsState;
   datum: SettingsDatum;
@@ -209,7 +307,15 @@ export type SettingsInput = {
  * `{ pause_protocol }` value would make every spend fail to decode.
  */
 export async function launchWalletSettings(
-  input: SettingsInput & { members: string[]; threshold: number; applyDelay?: number },
+  input: SettingsInput & {
+    members: string[];
+    threshold: number;
+    applyDelay?: number;
+    /** Authorize propose and apply with this script instead of the payer's key. */
+    authScript?: SettingsAuthScript;
+    /** Lovelace locked with the instance, when its value needs more than the default. */
+    minUtxoLovelace?: bigint;
+  },
 ): Promise<{ built: BuiltTx; deployment: SettingsDeployment }> {
   const builder = new TxBuilder({ network: input.network, provider: input.provider });
   const { utxos, changeAddress } = await builder.readPayer(input.wallet);
@@ -221,10 +327,14 @@ export async function launchWalletSettings(
     seedUtxo: { txHash: seed.txHash, outputIndex: seed.outputIndex },
     authKeyHash,
     applyDelay: input.applyDelay ?? 0,
+    ...(input.authScript === undefined ? {} : { authScript: input.authScript }),
   };
 
-  const parts = launchParts({
-    script: walletSettingsScriptFor(deployment),
+  const parts = [
+    ...authSignerParts(deployment),
+    ...authStakeParts(deployment),
+    ...launchParts({
+      script: walletSettingsScriptFor(deployment),
     seedUtxo: toMeshUtxo(seed),
     datum: {
       current: walletConfigToData({
@@ -234,9 +344,14 @@ export async function launchWalletSettings(
       next: null,
       nextApply: null,
     },
-    applyAuth: { kind: "key", hash: authKeyHash },
-    networkId: networkConfig(input.network).networkId === 1 ? 1 : 0,
-  });
+      applyAuth: authCredential(deployment),
+      authorizer: authAuthorizer(deployment),
+      networkId: networkConfig(input.network).networkId === 1 ? 1 : 0,
+      ...(input.minUtxoLovelace === undefined
+        ? {}
+        : { minUtxoLovelace: input.minUtxoLovelace }),
+    }),
+  ];
   const built = await builder.build(parts, { payer: input.wallet });
   return { built, deployment };
 }
@@ -301,11 +416,33 @@ export class ProtocolSettings {
   private readonly deployment: SettingsDeployment;
   private readonly builder: TxBuilder;
 
-  constructor(input: SettingsInput & { deployment: SettingsDeployment }) {
+  /**
+   * `variant` picks the script the instance actually runs on: the typed fork for
+   * a `{ pause_protocol }` instance, the reference contract for a wallet-config
+   * one. The two have different hashes, so the address and the transactions have
+   * to agree with the instance that was launched.
+   */
+  constructor(
+    input: SettingsInput & { deployment: SettingsDeployment; variant?: "typed" | "wallet" },
+  ) {
     this.input = input;
     this.deployment = input.deployment;
-    this.ref = settingsRefFor(input.deployment, networkConfig(input.network).networkId);
+    this.variant = input.variant ?? "typed";
+    this.ref = {
+      policyId: resolveScriptHash(this.script().code, this.script().version),
+      tokenName: SETTINGS_TOKEN_NAME,
+      address: settingsScriptAddress(this.script(), networkConfig(input.network).networkId),
+    };
     this.builder = new TxBuilder({ network: input.network, provider: input.provider });
+  }
+
+  private readonly variant: "typed" | "wallet";
+
+  /** The script this instance runs on. */
+  private script() {
+    return this.variant === "wallet"
+      ? walletSettingsScriptFor(this.deployment)
+      : settingsScriptFor(this.deployment);
   }
 
   /** The Settings UTxO and its decoded datum. */
@@ -316,6 +453,25 @@ export class ProtocolSettings {
         `Settings UTxO not found at ${this.ref.address}. ` +
           "Launch it first (`just settings-init`).",
       );
+    }
+    if (this.variant === "wallet") {
+      // A wallet-config instance holds a `WalletConfig`, not a
+      // `ProtocolSettings`, so only the datum is decoded here. `state` is the
+      // typed instance's view and is not used on this path.
+      const json = deserializeDatum<PlutusJson>(utxo.output.plutusData!);
+      const [current, next, nextApply] = json.fields ?? [];
+      const nextValue = decodeOption(next);
+      const nextApplyValue = decodeOption(nextApply);
+      return {
+        utxo,
+        state: { paused: false, pending: null },
+        datum: {
+          current: toMeshData(current),
+          next: nextValue === null ? null : toMeshData(nextValue),
+          nextApply:
+            nextApplyValue?.int === undefined ? null : Number(nextApplyValue.int),
+        },
+      };
     }
     return { utxo, ...decodeSettings(utxo.output.plutusData!) };
   }
@@ -333,22 +489,40 @@ export class ProtocolSettings {
   async proposePaused(
     paused: boolean,
     now?: number,
+    ttlMs: number = PROPOSE_TTL_MS,
+  ): Promise<{ built: BuiltTx; applyAfter: number }> {
+    return this.proposeValue(protocolSettingsData(paused), now, ttlMs);
+  }
+
+  /**
+   * Build the transaction that proposes any new value, which is what a
+   * wallet-config instance needs: its current value is a `WalletConfig`, not
+   * `{ pause_protocol }`.
+   */
+  async proposeValue(
+    newValue: Data,
+    now?: number,
+    ttlMs: number = PROPOSE_TTL_MS,
   ): Promise<{ built: BuiltTx; applyAfter: number }> {
     const validFrom = now ?? (await chainTime(this.input.provider));
     const { utxo, datum } = await this.fetch();
     const timing = {
       validFrom,
       applyDelay: this.deployment.applyDelay,
-      ttlMs: PROPOSE_TTL_MS,
+      ttlMs,
     };
-    const parts = proposeParts({
-      ...timing,
-      script: settingsScriptFor(this.deployment),
-      settingsUtxo: utxo,
-      datum,
-      newValue: protocolSettingsData(paused),
-      proposeAuth: { kind: "key", hash: this.deployment.authKeyHash },
-    });
+    const parts = [
+      ...authSignerParts(this.deployment),
+      ...proposeParts({
+        ...timing,
+        script: this.script(),
+        settingsUtxo: utxo,
+        datum,
+        newValue,
+        proposeAuth: authCredential(this.deployment),
+        authorizer: authAuthorizer(this.deployment),
+      }),
+    ];
     const built = await this.builder.build(parts, { payer: this.input.wallet });
     return { built, applyAfter: proposalTiming(timing).nextApply };
   }
@@ -361,13 +535,17 @@ export class ProtocolSettings {
   async apply(now?: number): Promise<BuiltTx> {
     const validFrom = now ?? (await chainTime(this.input.provider));
     const { utxo, datum } = await this.fetch();
-    const parts = applyParts({
-      script: settingsScriptFor(this.deployment),
-      settingsUtxo: utxo,
-      datum,
-      validFrom,
-      applyAuth: { kind: "key", hash: this.deployment.authKeyHash },
-    });
+    const parts = [
+      ...authSignerParts(this.deployment),
+      ...applyParts({
+        script: this.script(),
+        settingsUtxo: utxo,
+        datum,
+        validFrom,
+        applyAuth: authCredential(this.deployment),
+        authorizer: authAuthorizer(this.deployment),
+      }),
+    ];
     return this.builder.build(parts, { payer: this.input.wallet });
   }
 }
