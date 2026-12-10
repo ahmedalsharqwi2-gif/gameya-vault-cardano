@@ -100,6 +100,13 @@ validator circle_s1(config: CircleConfig) {
   }
 }
 
+/// A wallet value's native assets as Data, so the comparison is structural
+/// rather than a dictionary compare.
+fn native_of(value: Assets) -> Data {
+  let native: Data = without_lovelace(value)
+  native
+}
+
 // ------------------------------------------------------------ state reads
 
 fn state_in_of(
@@ -154,9 +161,7 @@ fn payout(
     counters_out(self, wallet, token_name) == Some(counters),
     in_window(self, state_in, round),
     lovelace_of(wallet_in.output.value) - lovelace_of(wallet_out.value) == pot,
-    without_lovelace(wallet_in.output.value) == without_lovelace(
-      wallet_out.value,
-    ),
+    native_of(wallet_in.output.value) == native_of(wallet_out.value),
     pays_only(
       self.outputs,
       wallet,
@@ -187,7 +192,7 @@ fn pays_only(
       and {
         only.address.payment_credential == VerificationKey(recipient),
         lovelace_of(only.value) == pot,
-        without_lovelace(only.value) == zero,
+        native_of(only.value) == native_of(zero),
       }
     _ -> False
   }
@@ -266,15 +271,13 @@ fn claim(
     amount >= min_ada,
     counters_out(self, wallet, token_name) == Some(counters),
     lovelace_of(wallet_in.output.value) - lovelace_of(wallet_out.value) == amount,
-    without_lovelace(wallet_in.output.value) == without_lovelace(
-      wallet_out.value,
-    ),
+    native_of(wallet_in.output.value) == native_of(wallet_out.value),
     when others is {
       [only] ->
         and {
           only.address.payment_credential == VerificationKey(member),
           lovelace_of(only.value) == amount,
-          without_lovelace(only.value) == zero,
+          native_of(only.value) == native_of(zero),
         }
       _ -> False
     },
