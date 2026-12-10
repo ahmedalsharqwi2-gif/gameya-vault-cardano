@@ -231,6 +231,29 @@ export async function createGiftCardContractFromEnv(options: {
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
+ * Race `work` against a deadline so a stuck provider names the step it hung in
+ * instead of leaving the suite's own timeout to kill the whole run. The work
+ * itself keeps running; only the wait stops.
+ */
+export async function withDeadline<T>(
+  label: string,
+  ms: number,
+  work: Promise<T>,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} did not finish within ${ms} ms`)), ms);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+/**
  * Wait until a submitted tx is on chain (its outputs are queryable). Indexers
  * return 404 for a not-yet-included tx, so errors are retried. With `address`,
  * also wait until that address lists the tx's outputs: a public indexer can

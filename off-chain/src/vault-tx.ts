@@ -44,9 +44,23 @@ export const REF_ADMIN = "ref-admin";
  * scripts came to 18,466 bytes, over the 16,384 limit; the two registrations in
  * the create tx must stay attached, so the other two are moved here.
  */
-export function publishScriptsParts(p: { address: string; scripts: VaultScripts }): PartEntry[] {
-  const value = [{ unit: LOVELACE, quantity: "20000000" }];
+export function publishScriptsParts(p: {
+  address: string;
+  scripts: VaultScripts;
+  members: string[];
+}): PartEntry[] {
+  // No lovelace: a reference-script output costs about 24 ADA for a 5 KB
+  // script, so the builder fills the minimum the output needs.
+  const value: Asset[] = [];
   return [
+    // S3 runs as a withdraw-0, so its stake credential must exist before the
+    // create transaction withdraws from it; Conway's registration certificate
+    // runs its `publish` handler, which requires every member's signature.
+    p.members.map((keyHash) => guard.pubKey({ keyHash })),
+    certificate.stakeRegistration({
+      stake: { type: "SCRIPT" as const, value: p.scripts.s3Hash },
+      witness: { plutus: s3Script(p.scripts), redeemer: { data: mConStr0([]) } },
+    }),
     output({
       label: REF_WALLET,
       address: p.address,
@@ -105,6 +119,8 @@ export function createVaultParts(p: {
   const policyId = resolveScriptHash(p.scripts.walletScript, "V3");
   const stake = (hash: string) => ({ type: "SCRIPT" as const, value: hash });
   return [
+    // S3 checks every member's signature before it reads anything (spec 24.1).
+    p.state.order.map((keyHash) => guard.pubKey({ keyHash })),
     withdrawal.plutus({
       script: { reference: p.references.admin, scriptHash: p.scripts.s3Hash, version: "V3" },
       rewardAddress: serializeRewardAddress(p.scripts.s3Hash, true, p.networkId),
@@ -153,7 +169,10 @@ export function depositParts(p: {
 }): PartEntry[] {
   const next = [...p.vault.counters];
   next[p.memberIndex] = p.vault.state.round;
-  return walletDepositParts({
+  return [
+    // S2 requires the depositor's own signature.
+    guard.pubKey({ keyHash: p.vault.state.order[p.memberIndex]! }),
+    ...walletDepositParts({
     script: walletScript(p.vault.scripts),
     walletUtxo: p.vault.walletUtxo,
     datum: walletDatum({
@@ -162,9 +181,10 @@ export function depositParts(p: {
       s2Hash: p.vault.scripts.s2Hash,
       counters: next,
     }),
-    deposit: [{ unit: LOVELACE, quantity: p.installment.toString() } as Asset],
-    depositorScripts: [s2Script(p.vault.scripts)],
-  });
+      deposit: [{ unit: LOVELACE, quantity: p.installment.toString() } as Asset],
+      depositorScripts: [s2Script(p.vault.scripts)],
+    }),
+  ];
 }
 
 /**

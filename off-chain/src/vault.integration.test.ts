@@ -24,7 +24,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { findSettingsUtxo } from "./contract.js";
-import { waitForTx } from "./node.js";
+import { waitForTx, withDeadline } from "./node.js";
 import { chainTime, launchWalletSettings, walletSettingsRefFor } from "./settings.js";
 import { deriveVault } from "./vault.js";
 import {
@@ -90,7 +90,7 @@ async function send(
   address: string,
 ): Promise<string> {
   await built.sign({ signers: wallets });
-  await built.submit();
+  await withDeadline("submit", 120_000, built.submit());
   await waitForTx(provider, built.txHash, address);
   return built.txHash;
 }
@@ -163,11 +163,15 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
 
       // 3. Publish the wallet script and S3 as reference scripts. Bob pays, so
       // the seed UTxO above is still unspent when the create selects inputs.
-      const published = await builder.build(
-        publishScriptsParts({ address: bobAddress, scripts }),
-        { payer: bob },
+      const published = await withDeadline(
+        "publish build",
+        180_000,
+        builder.build(
+          publishScriptsParts({ address: bobAddress, scripts, members }),
+          { payer: bob },
+        ),
       );
-      await send(published, [bob], provider, bobAddress);
+      await send(published, [alice, bob], provider, bobAddress);
       const refOut = (label: string) => {
         const entry = published.outputs.find((out) => out.label === label);
         if (entry === undefined) throw new Error(`no ${label} output in the publish tx`);
@@ -183,7 +187,11 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
         networkId: 0,
         references: { wallet: refOut(REF_WALLET), admin: refOut(REF_ADMIN) },
       });
-      const create = await builder.build(createParts, { payer: alice });
+      const create = await withDeadline(
+        "create build",
+        180_000,
+        builder.build(createParts, { payer: alice }),
+      );
       await send(create, [alice, bob], provider, aliceAddress);
 
       // 5. Each member deposits one instalment.
@@ -198,9 +206,12 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
           counters,
           settingsUtxo: settingsUtxo!,
         };
-        const deposit = await builder.build(
-          depositParts({ vault, memberIndex: index, installment: INSTALLMENT }),
-          { payer: depositors[index]! },
+        const deposit = await withDeadline(
+          `deposit ${index} build`,
+          180_000,
+          builder.build(depositParts({ vault, memberIndex: index, installment: INSTALLMENT }), {
+            payer: depositors[index]!,
+          }),
         );
         const address = await depositors[index]!.getChangeAddress();
         await send(deposit, [depositors[index]!], provider, address);
@@ -212,17 +223,21 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
       const pot = INSTALLMENT * BigInt(members.length);
       const now = await chainTime(provider);
       const vault: Vault = { scripts, walletUtxo, state, counters, settingsUtxo: settingsUtxo! };
-      const payout = await builder.build(
-        payoutParts({
-          vault,
-          round: 0,
-          payeeAddress: aliceAddress,
-          pot,
-          signers: [members[0]!],
-          validFrom: now,
-          validUntil: now + 120_000,
-        }),
-        { payer: alice },
+      const payout = await withDeadline(
+        "payout build",
+        180_000,
+        builder.build(
+          payoutParts({
+            vault,
+            round: 0,
+            payeeAddress: aliceAddress,
+            pot,
+            signers: [members[0]!],
+            validFrom: now,
+            validUntil: now + 120_000,
+          }),
+          { payer: alice },
+        ),
       );
       const payoutHash = await send(payout, [alice], provider, aliceAddress);
 
