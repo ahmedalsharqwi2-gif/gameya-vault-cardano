@@ -104,6 +104,9 @@ validator circle_s2(config: DepositorConfig) {
       // one round at a time, never twice, never in advance
       round == counter + 1,
       round <= state.round,
+      // the circle has one round per member; a deposit after the last round
+      // would leave the vault accepting money it can never pay out
+      round < list.length(state.order),
       // the depositor signs
       list.has(self.extra_signatories, member),
       // only this member's counter moves
@@ -398,6 +401,19 @@ test fail_when_another_members_counter_moves() fail {
     base + installment,
     [alice],
     0,
+  )
+}
+
+test fail_deposit_after_the_last_round() fail {
+  // three members, so rounds 0, 1 and 2 are payable; round 3 is past the circle
+  run(
+    Deposit { index: 0, round: 3 },
+    [2, 2, 2],
+    [3, 2, 2],
+    base,
+    base + installment,
+    [alice],
+    3,
   )
 }
 

@@ -69,7 +69,12 @@ validator circle_s1(config: CircleConfig) {
       )
     when certificate is {
       RegisterCredential { .. } ->
-        allowed && initial_counters_ok(self, wallet, wallet_token_name)
+        allowed && initial_counters_ok(
+          self,
+          wallet,
+          wallet_token_name,
+          members,
+        )
       _ -> allowed
     }
   }
@@ -347,13 +352,17 @@ fn initial_counters_ok(
   self: Transaction,
   wallet: Credential,
   token_name: AssetName,
+  members: List<VerificationKeyHash>,
 ) -> Bool {
   expect Some(output) = wallet_output(self, wallet, token_name)
   expect InlineDatum(raw) = output.datum
   expect datum: WalletDatum = raw
   expect [Pair(_, data)] = datum.depositors
   expect counters: Counters = data
-  list.all(counters.last_paid_round, fn(counter) { counter == -1 })
+  and {
+    list.length(counters.last_paid_round) == list.length(members),
+    list.all(counters.last_paid_round, fn(counter) { counter == -1 }),
+  }
 }
 
 // ------------------------------------------------------------------ tests
@@ -1036,6 +1045,11 @@ test fail_publish_with_an_order_that_is_not_the_member_set() fail {
 
 test fail_publish_with_an_installment_below_min_ada() fail {
   published(CircleState { ..active(0), installment: min_ada - 1 }, [-1, -1, -1])
+}
+
+test fail_publish_with_too_few_counters() fail {
+  // one counter per member: a short list would leave the rest unread
+  published(active(0), [-1, -1])
 }
 
 test fail_publish_with_a_counter_that_has_already_moved() fail {
