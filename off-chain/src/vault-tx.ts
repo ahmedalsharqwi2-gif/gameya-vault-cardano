@@ -170,21 +170,15 @@ export function createVaultParts(p: {
 
 /**
  * The library invokes a depositor script with a unit redeemer, but S2 decodes
- * `Deposit { index, round }`, so its withdrawal gets the redeemer it expects.
+ * `Deposit { index, round }`. Its withdrawal is dropped here and rebuilt with
+ * the redeemer S2 expects.
  */
-function withDepositRedeemer(
-  entries: PartEntry[],
-  scriptHash: string,
-  redeemer: PlutusData,
-): PartEntry[] {
-  return entries.map((entry) => {
+function withoutWithdrawal(entries: PartEntry[], scriptHash: string): PartEntry[] {
+  const walk = (entry: PartEntry): PartEntry => {
+    if (Array.isArray(entry)) return entry.map(walk).filter(Boolean) as unknown as PartEntry;
     const part = entry as unknown as {
       kind?: string;
-      witness?: {
-        type?: string;
-        script?: { scriptHash?: string; code?: string; version?: string };
-        redeemer?: { data?: unknown };
-      };
+      witness?: { script?: { scriptHash?: string; code?: string; version?: string } };
     };
     const script = part?.witness?.script;
     const hash =
@@ -192,12 +186,9 @@ function withDepositRedeemer(
       (script?.code !== undefined
         ? resolveScriptHash(script.code, (script.version ?? "V3") as never)
         : undefined);
-    if (part?.kind !== "withdrawal" || hash !== scriptHash) return entry;
-    return {
-      ...part,
-      witness: { ...part.witness, redeemer: { data: redeemer as unknown as Data } },
-    } as unknown as PartEntry;
-  });
+    return part?.kind === "withdrawal" && hash === scriptHash ? (false as unknown as PartEntry) : entry;
+  };
+  return entries.map(walk).filter(Boolean) as PartEntry[];
 }
 
 /** One member's instalment. S2 checks the amount and advances its own counter. */
@@ -208,11 +199,11 @@ export function depositParts(p: {
 }): PartEntry[] {
   const next = [...p.vault.counters];
   next[p.memberIndex] = p.vault.state.round;
-  return withDepositRedeemer(
-    [
-      // S2 requires the depositor's own signature.
-      guard.pubKey({ keyHash: p.vault.state.order[p.memberIndex]! }),
-      ...walletDepositParts({
+  return [
+    // S2 requires the depositor's own signature.
+    guard.pubKey({ keyHash: p.vault.state.order[p.memberIndex]! }),
+    ...withoutWithdrawal(
+      walletDepositParts({
     script: walletScript(p.vault.scripts),
     walletUtxo: p.vault.walletUtxo,
     datum: walletDatum({
@@ -224,10 +215,14 @@ export function depositParts(p: {
         deposit: [{ unit: LOVELACE, quantity: p.installment.toString() } as Asset],
         depositorScripts: [s2Script(p.vault.scripts)],
       }),
-    ],
-    p.vault.scripts.s2Hash,
-    depositRedeemer(p.memberIndex, p.vault.state.round),
-  );
+      p.vault.scripts.s2Hash,
+    ),
+    withdrawal.plutus({
+      script: s2Script(p.vault.scripts),
+      redeemer: { data: depositRedeemer(p.memberIndex, p.vault.state.round) as unknown as Data },
+      amount: 0n,
+    }),
+  ];
 }
 
 /**
