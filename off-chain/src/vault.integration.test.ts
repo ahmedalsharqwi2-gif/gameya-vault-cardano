@@ -13,6 +13,7 @@ import { existsSync } from "node:fs";
 
 import { config as loadDotenv } from "dotenv";
 import {
+  cloneTxBuilderBody,
   deserializeAddress,
   MeshWallet,
   TxBuilder,
@@ -152,16 +153,39 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
         claimed: [false, false],
       };
       const builder = new TxBuilder({ network, provider });
-      const create = await builder.build(
-        createVaultParts({
-          scripts,
-          seedUtxo: seed,
-          state,
-          counters: [-1, -1],
-          networkId: 0,
-        }),
-        { payer: alice },
+      const createParts = createVaultParts({
+        scripts,
+        seedUtxo: seed,
+        state,
+        counters: [-1, -1],
+        networkId: 0,
+      });
+      // TEMPORARY DIAGNOSTIC: dump what the builder assembled, so a failing
+      // evaluation can be read instead of guessed at. Removed once diagnosed.
+      const probe = new TxBuilder({ network, provider });
+      await probe.build(createParts, { payer: alice }).catch(() => undefined);
+      const body = cloneTxBuilderBody(probe) as unknown as {
+        outputs?: { address?: string; amount?: { unit: string; quantity: string }[] }[];
+        mint?: unknown;
+        certificates?: unknown;
+        withdrawals?: unknown;
+        inputs?: { type?: string; txIn?: { txHash?: string; txIndex?: number } }[];
+      };
+      console.log(
+        "DIAGNOSTIC " +
+          JSON.stringify({
+            outputs: (body.outputs ?? []).map((out, index) => ({
+              index,
+              address: out.address,
+              units: (out.amount ?? []).map((asset) => asset.unit),
+            })),
+            mint: body.mint,
+            certificates: body.certificates,
+            withdrawals: body.withdrawals,
+            inputs: body.inputs,
+          }),
       );
+      const create = await builder.build(createParts, { payer: alice });
       await send(create, [alice, bob], provider, aliceAddress);
 
       // 3. Each member deposits one instalment.
