@@ -27,7 +27,15 @@ import { findSettingsUtxo } from "./contract.js";
 import { waitForTx } from "./node.js";
 import { chainTime, launchWalletSettings, walletSettingsRefFor } from "./settings.js";
 import { deriveVault } from "./vault.js";
-import { createVaultParts, depositParts, payoutParts, type Vault } from "./vault-tx.js";
+import {
+  createVaultParts,
+  depositParts,
+  payoutParts,
+  publishScriptsParts,
+  REF_ADMIN,
+  REF_WALLET,
+  type Vault,
+} from "./vault-tx.js";
 
 for (const path of ["../.env", ".env"]) {
   if (existsSync(path)) loadDotenv({ path, override: false });
@@ -128,7 +136,7 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
       const settingsUtxo = await findSettingsUtxo(provider, ref);
       expect(settingsUtxo).toBeDefined();
 
-      // 2. Create the vault.
+      // 2. Derive the scripts from the seed UTxO.
       const seed: UTxO = (await provider.fetchAddressUTxOs(aliceAddress))[0]!;
       const scripts = deriveVault(
         {
@@ -152,17 +160,33 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
         claimed: [false, false],
       };
       const builder = new TxBuilder({ network, provider });
+
+      // 3. Publish the wallet script and S3 as reference scripts. Bob pays, so
+      // the seed UTxO above is still unspent when the create selects inputs.
+      const published = await builder.build(
+        publishScriptsParts({ address: bobAddress, scripts }),
+        { payer: bob },
+      );
+      await send(published, [bob], provider, bobAddress);
+      const refOut = (label: string) => {
+        const entry = published.outputs.find((out) => out.label === label);
+        if (entry === undefined) throw new Error(`no ${label} output in the publish tx`);
+        return { txHash: published.txHash, outputIndex: entry.outputIndex };
+      };
+
+      // 4. Create the vault.
       const createParts = createVaultParts({
         scripts,
         seedUtxo: seed,
         state,
         counters: [-1, -1],
         networkId: 0,
+        references: { wallet: refOut(REF_WALLET), admin: refOut(REF_ADMIN) },
       });
       const create = await builder.build(createParts, { payer: alice });
       await send(create, [alice, bob], provider, aliceAddress);
 
-      // 3. Each member deposits one instalment.
+      // 5. Each member deposits one instalment.
       let walletUtxo = await vaultUtxo(provider, scripts.vaultAddress, scripts.unit);
       let counters = [-1, -1];
       const depositors = [alice, bob];
@@ -184,7 +208,7 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
         walletUtxo = await vaultUtxo(provider, scripts.vaultAddress, scripts.unit);
       }
 
-      // 4. Pay round 0's pot to order[0].
+      // 6. Pay round 0's pot to order[0].
       const pot = INSTALLMENT * BigInt(members.length);
       const now = await chainTime(provider);
       const vault: Vault = { scripts, walletUtxo, state, counters, settingsUtxo: settingsUtxo! };
