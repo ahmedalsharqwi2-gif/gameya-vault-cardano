@@ -40,4 +40,9 @@ jobs:
       - name: Test, devnet required
         env:
           CARDANO_INIT_REQUIRE_DEVNET: "1"
+          # The devnet script already runs the off-chain suite against the devnet
+          # it starts; this is what makes that suite run its devnet tests instead
+          # of skipping them, so a green run proves the circle, the abort, the
+          # claim and the Settings authorization on a chain.
+          VAULT_E2E: "1"
         run: just test
