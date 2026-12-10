@@ -1,10 +1,10 @@
 name: vault-e2e
 
-# The vault's end-to-end run, on demand: create the vault, take two deposits,
-# pay round 0, all on a Yaci devnet. It is separate from ci.yml while it is
-# being brought up, because a red required check on every push would hide the
-# signal from the unit suite. The test itself skips unless VAULT_E2E=1, so a
-# normal run never depends on it.
+# The vault's end-to-end run, as a manual trigger: create the vault, take the
+# deposits, pay a round, abort, claim, and prove the Settings authority, all on a
+# Yaci devnet. `ci.yml` now runs the same suite on every push with VAULT_E2E=1, so
+# this workflow is a way to run it on demand against any commit rather than the
+# only place it runs.
 
 on:
   workflow_dispatch:
