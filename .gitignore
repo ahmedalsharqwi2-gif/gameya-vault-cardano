@@ -23,3 +23,7 @@ off-chain/.env
 # OS
 .DS_Store
 Thumbs.db
+
+# Devnet run artifacts
+*.log
+yaci-cli.history

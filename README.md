@@ -12,16 +12,25 @@ Honest state of the repository, kept current. Last updated 10 December 2026.
 
 ### Built and tested, on-chain
 
-Four validators, 53 of our own tests. `aiken check` reports **60 checks, 0 errors** (the other 7 are the cardano-init scaffold's own tests). Every test is a unit test against a mocked transaction.
+Four validators, 56 of our own tests. `aiken check` reports **63 checks, 0 errors** (the other 7 are the cardano-init scaffold's own tests). Every test is a unit test against a mocked transaction.
 
 | validator | what it enforces | tests |
 | --- | --- | --- |
 | `smart_wallet` | one script serving as both the wallet's spending validator and its NFT policy; dispatches to the library's own spend, deposit, close and mint checks, so a spend needs the M-of-N floor from the settings UTxO and every delegated spender invoked, a deposit only adds value, and a close needs the admin and the burn | 8 |
 | `circle_s1` | the circle state machine: a payout only inside the round's window, only when every member has paid up to that round, exactly the pot to `order[r]`, nothing else leaving, counters untouched; abort only after the window closes unpaid; a claim only while aborted, once per member, exactly the entitlement | 23 |
 | `circle_s2` | the depositor: one exact instalment in lovelace, the depositor's own signature, `round == counter + 1` (no skipping, no paying twice), `round <=` the circle's current round (no paying in advance), and only the depositor's own counter moving | 12 |
-| `circle_s3` | the admin: every member signs on every invocation before any datum is read, the member list comes from the parameter and never from a datum, the NFT must be burned, and the Close sweep of spec 18.2/25.2 with the wallet's min-ADA reserved off the top into `order[0]` | 10 |
+| `circle_s3` | the admin: every member signs on every invocation before any datum is read, the member list comes from the parameter and never from a datum, the NFT must be burned, and the Close sweep of spec 18.2/25.2 with the wallet's min-ADA reserved off the top into `order[0]` | 13 |
 
 The state layout follows the frozen spec's v5.2+ split: the circle state is S1's own entry in the wallet datum's `spenders` map, the per-member counters are the single depositor entry (S2), and S1 reads the counters from the wallet **input** datum (spec 16.1, 24.6).
+
+### Continuous integration
+
+`.github/workflows/ci.yml` runs `just build` and `just test` on every push, with the devnet step made mandatory (`CARDANO_INIT_REQUIRE_DEVNET=1`) so a missing devnet fails the run instead of skipping quietly.
+
+Two facts, kept apart on purpose:
+
+- The **generated cardano-init template** went green first: [run 1](https://github.com/ahmedalsharqwi2-gif/gameya-vault/actions/runs/48541576068), commit `1f0ef74`. That run covered the scaffold's gift card example and its tests, and no vault code. It says nothing about this project.
+- The first green run with a **project validator** in the tree was [run 5](https://github.com/ahmedalsharqwi2-gif/gameya-vault/actions/runs/48548049226), commit `2108571` (S1), and [run 6](https://github.com/ahmedalsharqwi2-gif/gameya-vault/actions/runs/48550542692), commit `b06a588`, was green with S1 in the tree. [Run 4](https://github.com/ahmedalsharqwi2-gif/gameya-vault/actions/runs/48545967502), commit `9c5553a`, failed: that commit carried the abandoned v4 deposit design, which was removed in `2108571`.
 
 ### Not built yet
 
@@ -32,6 +41,18 @@ The state layout follows the frozen spec's v5.2+ split: the circle state is S1's
 
 **Nothing has run on a chain yet.** Every test above is a unit test with a mocked transaction. The library assumptions the design rests on are still unverified on a real ledger: that the wallet lets the depositor list be exactly `[S2]`, that a spender can carry mutable state, and that datum and redeemer visibility work as the library's helpers assume.
 
+## What this is judged against
+
+The protocol specification this build follows is the author's own document and is not in this repository. What follows is a summary, in my own words, of the requirements the code implements, with the section numbers the validators' comments cite at each check.
+
+- **12.2 — the depositor list is exactly `[S2]`.** Only the depositor script may add money to the vault. That rests on the library, so it has to be verified on preprod; if the library cannot express it, the README and the pitch say the funding claim falls, and no code rests on the assumption.
+- **15.2 — the state split.** The circle state is S1's entry in the wallet datum's `spenders` map and the per-member counters are S2's entry in its `depositors` map. 15.2(b) records that S2 cannot read S1's status; how that is settled is under [Two points the spec left open](#two-points-the-spec-left-open-and-how-they-are-settled).
+- **18.2 — exactness.** A payout is exactly the pot to `order[r]`, and nothing else leaves the wallet. At Close, shares are computed from what the wallet holds after its own min-ADA is reserved; a share below min-ADA is never paid as an output but merges into `order[0]`'s; if everything left is below N × min-ADA it all goes to `order[0]`; a claim whose entitlement is below min-ADA fails and the money waits for the Close sweep. The consequence is recorded too: an installment below min-ADA makes every payout fail, so creation rejects it.
+- **19.4 — a deposit after an abort is accepted.** S2 cannot see the circle's status, so the deposit lands; the wallet's value rises by exactly the installment, so the vault stays solvent; and that member's entitlement rises by one installment. It is not a second claim: the claimed flag is one-time, and a deposit after that member has claimed goes to the Close sweep.
+- **19.5 — Close while the circle is Active.** The library's close path does not constrain where the money goes in that case. Accepted, because Close needs every member's signature: the protection there is the signatures, not the code.
+- **24.6 — where the counters live.** The counters are S2's entry in the wallet datum's `depositors` map, and S1 reads them from the wallet **input** datum on payout, abort and claim, never from the output.
+- **25.2 — the wallet's own min-ADA is reserved off the top.** `left` is the wallet input's lovelace minus the wallet's own min-ADA, and that reserve joins `order[0]`'s output along with the merged shares, so `order[0]`'s output stays valid even when its own share is zero. The min-ADA parameter is measured from the wallet output as it actually exists on preprod: script address, inline datum and the NFT.
+
 ## Known limitations
 
 Named here before a reviewer finds them.
@@ -39,17 +60,23 @@ Named here before a reviewer finds them.
 - **Close while the circle is Active does not constrain the outputs.** The library's close path puts no rule on where the money goes in that case, so the protection is that every member must sign (spec 19.5). In the aborted state the sweep is enforced by `circle_s3`.
 - **Key loss.** A claim needs M of N signatures, so up to N minus M keys can be lost and the money is still claimable. Close needs all N, so one lost key blocks Close and whatever the claims did not take stays in the vault.
 - **A deposit after an abort is accepted** and is refundable, but it does not restart the circle (spec 19.4).
+- **The small-balance cutoff can only see the wallet's own value.** Spec 18.2's cutoff includes the transaction's surplus, and a validator cannot see the surplus, so `circle_s3` applies the cutoff to the wallet input's lovelace alone: below N x min-ADA, giving everything to `order[0]` is permitted but not required, and above the line it is refused. Every member signs a Close, so the wider permission cannot move money without all of them.
 - **Dust drifts to `order[0]`.** An entitlement below the wallet's min-ADA cannot be claimed at all; it stays in the wallet and is swept to `order[0]` at Close.
+- **Nothing has run on a real chain yet.** Every test here is a unit test against a mocked transaction. No transaction has been built, signed and submitted to a node, so the ledger's own checks have never seen this code.
+- **The library's pause does not gate the circle.** The Settings instance the wallet reads carries the member list and the M-of-N threshold; library v0.1.0's wallet config has no pause flag, so nothing in the protocol can freeze a running vault. The scaffold's gift card example did have one, which is where the earlier draft of this README got the idea.
+- **Close while Active constrains outputs only through the signatures.** The code does not check where the money goes in that case; every member signing is the whole of the protection (spec 19.5).
 - **min-ADA is not measured yet.** It is a parameter of S1 and S3, not a literal, and the claim and Close thresholds both depend on it. Until it is measured on preprod and set, those thresholds are a placeholder. This is an explicit unknown, not a silent default.
 
-## Open questions
+## Two points the spec left open, and how they are settled
 
-Two readings of the frozen spec that the build had to make, recorded rather than presented as settled:
+Both were put to the specification's author and confirmed on 10 December 2026. The code implements them as designed, not as a guess.
 
-- **S2 reads S1's state.** Spec 15.2(b) says S2 cannot read S1's status and asks for a decision. S2 has to read the circle's current round to refuse payment in advance, so it is parameterized by S1's hash; it can therefore see the status, and it deliberately still accepts deposits after an abort, because 19.4 requires them to be accepted and refundable.
-- **Close lets `order[0]` take at least its floor, not an exact figure.** The surplus from stake unregistration refunds cannot be computed inside the validator, so `order[0]`'s output is a lower bound and it absorbs the rest. Every other member's output is exact, so nothing can be diverted to a non-member.
+- **S2 reads S1's state.** S2 is parameterized by S1's script hash and reads the circle's `order`, `round` and `installment` from S1's state, so it can refuse a payment in advance or one to a member who is not in the rotation. The spec sentence in 15.2(b) saying S2 cannot see the status is stale; reading the state does not conflict with 15.2(b)'s rule or with 19.4, which requires a deposit after an abort to be accepted and refundable, and it still is.
+- **Close lets `order[0]` take at least its floor, not an exact figure.** The surplus from stake unregistration refunds cannot be derived from the datum and redeemer inside the validator, so `order[0]`'s output is a lower bound and it absorbs the rest. Every other member's output is exact, so nothing can be diverted to a non-member.
 
 One structural note for anyone reading the parameters: S3 cannot be parameterized by S1's hash, because S1 is parameterized by the wallet hash, which is parameterized by S3 (it is the wallet's admin). S3 therefore reads the circle state from the wallet datum's single spender entry and requires that there be exactly one.
+
+The circle state is not frozen at creation: `UpdatePermissions` can rewrite the wallet's delegated scripts when every member signs, and the circle's own state changes on every round. Nothing in this repository treats it as immutable.
 
 ## Team
 
@@ -79,6 +106,18 @@ gameya-vault/
 └── README.md
 ```
 
+## Ours and the library's
+
+This project builds on IOG's [contracts-library](https://github.com/input-output-hk/contracts-library) rather than reimplementing a smart wallet, so it matters which piece is whose.
+
+| piece | whose | where |
+| --- | --- | --- |
+| the wallet's spend, deposit, close and mint checks; the M-of-N floor read from a Settings UTxO; the Settings validator itself | the library (`input-output-hk/contracts-library-aiken` v0.1.0, pre-release and unaudited) | `on-chain/build/packages/`, and precompiled inside `@contracts-library/meshjs` |
+| `wallet.ak` | ours, and thin on purpose: one script that serves as both the wallet's spending validator and its NFT policy, dispatching to the library's checks | `on-chain/validators/wallet.ak` |
+| the circle: state, counters, payout, abort, claim, the Close arithmetic, all-member signing | ours | `on-chain/lib/circle.ak`, `on-chain/validators/circle_s1.ak`, `circle_s2.ak`, `circle_s3.ak` |
+| script derivation, transaction building, the CLI | ours | `off-chain/src/` |
+| `giftcard.ak` and its tests | the cardano-init template's own example, untouched and not part of the vault | `on-chain/validators/giftcard.ak` |
+
 ## Quick Start
 
 ```bash
@@ -107,10 +146,10 @@ on-chain/validators/circle_s3.ak    S3: the admin, all members sign, Close sweep
 
 ```bash
 just build-on-chain   # aiken build, writes blueprint/plutus.json
-just test-on-chain    # aiken check, runs the 53 unit tests
+just test-on-chain    # aiken check, runs the 56 unit tests
 ```
 
-The cardano-init scaffold's own `giftcard` example is still in `on-chain/validators/giftcard.ak` with its tests, which is why the check count is 60 rather than 53. It is kept only because the scaffold's devnet smoke test drives it; it is not part of the vault.
+The cardano-init scaffold's own `giftcard` example is still in `on-chain/validators/giftcard.ak` with its tests, which is why the check count is 63 rather than 56. It is the untouched template example: none of it is part of the vault, and it is kept only because the scaffold's devnet smoke test drives it.
 
 ## Off-chain: MeshJS
 
@@ -123,15 +162,9 @@ just test-off-chain
 
 ## contracts-library (beta)
 
-The gift card is gated by a **Settings** instance from IOG's [contracts-library](https://github.com/input-output-hk/contracts-library): while its `pause_protocol` flag is `true`, no gift card can be redeemed. The Settings validator ships precompiled in `@contracts-library/meshjs`, so it isn't in `blueprint/plutus.json`. Drive it from the off-chain component, launching Settings before creating any gift card:
+The wallet is a **ContractsLibrary smart wallet**: the vault's own validators do not decide who may move money, they hand that to the library. The wallet script is parameterized by a **Settings** reference (policy id and token name), and on every spend the library reads that Settings UTxO as a reference input to get its wallet config: the member key hashes and the M-of-N threshold. So the Settings instance has to exist before a vault does, and it has to be created with exactly the vault's members and floor.
 
-```bash
-just -f off-chain/Justfile settings-init          # launch Settings (unpaused); saves settings.json
-just -f off-chain/Justfile create <name> <lovelace>
-just -f off-chain/Justfile pause                  # redeeming now fails
-just -f off-chain/Justfile unpause
-just -f off-chain/Justfile redeem <create-tx-hash>
-```
+The Settings validator ships precompiled in `@contracts-library/meshjs`, so it is not in `blueprint/plutus.json`. The scaffold's gift-card commands are still in `off-chain/Justfile` (`settings-init`, `create`, `pause`, `unpause`, `redeem`) because the template's devnet smoke test drives them; they act on the gift card, not on the vault.
 
 The library is pre-release and not audited: its behavior and script hashes may change between v0.x versions.
 
@@ -145,9 +178,9 @@ just test-integration
 
 ## Network
 
-The active network is controlled by a single variable — `CARDANO_NETWORK` in [`.env`](.env) — which every component reads at runtime. This project is generated for **preview**:
+The active network is controlled by a single variable, `CARDANO_NETWORK` in [`.env`](.env), which every component reads at runtime. It is set to **preprod**, the network the rules require the validators to be deployed to:
 
 ```bash
-CARDANO_NETWORK=preview
+CARDANO_NETWORK=preprod
 ```
 To target a different network, edit that one line to `preview`, `preprod`, or `mainnet` and re-run your component's `just` task. Public networks also require a [Demeter](https://demeter.run) API key for that network (`DEMETER_API_KEY`) — set it alongside `CARDANO_NETWORK` in `.env`.
