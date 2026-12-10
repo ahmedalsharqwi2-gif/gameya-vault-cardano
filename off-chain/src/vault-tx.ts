@@ -6,13 +6,25 @@
 // withdraw-0 with an argument-carrying redeemer, and `walletSpendParts` invokes
 // spender scripts with a fixed unit redeemer, which S1 cannot decode.
 
-import type { Asset, Data, PartEntry, PlutusScript, UTxO } from "@meshsdk/core";
-import { guard, output, referenceInput, spend, validity, withdrawal } from "@meshsdk/core";
+import type { Asset, Data, OutRef, PartEntry, PlutusScript, UTxO } from "@meshsdk/core";
+import {
+  certificate,
+  guard,
+  mConStr0,
+  mint,
+  output,
+  referenceInput,
+  resolveScriptHash,
+  serializeRewardAddress,
+  spend,
+  validity,
+  withdrawal,
+} from "@meshsdk/core";
 import {
   walletCloseParts,
   walletDepositParts,
   walletDatumToData,
-  walletMintParts,
+  walletMintRedeemer,
   walletSpendRedeemer,
 } from "@contracts-library/meshjs";
 
@@ -22,28 +34,27 @@ import { VAULT_TOKEN_NAME, type VaultScripts } from "./vault.js";
 const LOVELACE = "lovelace";
 /** The library's label for the wallet output it writes on create and deposit. */
 const WALLET_OUTPUT = "wallet";
+/** Labels of the two reference-script outputs `publishScriptsParts` writes. */
+export const REF_WALLET = "ref-wallet";
+export const REF_ADMIN = "ref-admin";
 
 /**
- * Leave the wallet output's coin out, so the builder fills the minimum the
- * output needs. The library funds it at a flat 1.5 ADA, which is under the
- * chain's min-coin once the datum carries two members: the builder refused it
- * at 1,827,440 lovelace.
+ * Publish the wallet script and S3 as reference scripts, so the create
+ * transaction can invoke them without carrying their bytes. Four attached
+ * scripts came to 18,466 bytes, over the 16,384 limit; the two registrations in
+ * the create tx must stay attached, so the other two are moved here.
  */
-function withMinCoinWalletOutput(entries: PartEntry[]): PartEntry[] {
-  const walk = (entry: PartEntry): PartEntry => {
-    if (Array.isArray(entry)) return entry.map(walk) as unknown as PartEntry;
-    const part = entry as unknown as {
-      kind?: string;
-      label?: string;
-      output?: { amount?: Record<string, unknown> };
-    };
-    if (part?.kind !== "output" || part.label !== WALLET_OUTPUT || part.output?.amount === undefined) {
-      return entry;
-    }
-    const { coin: _coin, ...amount } = part.output.amount;
-    return { ...part, output: { ...part.output, amount } } as unknown as PartEntry;
-  };
-  return entries.map(walk);
+export function publishScriptsParts(p: { address: string; scripts: VaultScripts }): PartEntry[] {
+  const value = [{ unit: LOVELACE, quantity: "20000000" }];
+  return [
+    output({
+      label: REF_WALLET,
+      address: p.address,
+      value,
+      scriptRef: plutus(p.scripts.walletScript),
+    }),
+    output({ label: REF_ADMIN, address: p.address, value, scriptRef: plutus(p.scripts.s3Script) }),
+  ];
 }
 
 /** A vault as it exists on chain: the scripts, the wallet UTxO and its state. */
@@ -88,27 +99,50 @@ export function createVaultParts(p: {
   state: CircleState;
   counters: number[];
   networkId: 0 | 1;
+  /** Where the wallet script and S3 live as reference scripts. */
+  references: { wallet: OutRef; admin: OutRef };
 }): PartEntry[] {
-  return withMinCoinWalletOutput(
-    walletMintParts({
-      script: walletScript(p.scripts),
-      walletTokenName: VAULT_TOKEN_NAME,
-      seedUtxo: p.seedUtxo,
-      datum: walletDatum({
-        s1Hash: p.scripts.s1Hash,
-        state: p.state,
-        s2Hash: p.scripts.s2Hash,
-        counters: p.counters,
-      }),
-      admin: adminCredential(p.scripts),
-      authorizer: {
-        scriptCbor: p.scripts.s3Script,
-        redeemer: adminRedeemer.updatePermissions(0) as unknown as Data,
-      },
-      registerScripts: [s1Script(p.scripts), s2Script(p.scripts)],
-      networkId: p.networkId,
+  const policyId = resolveScriptHash(p.scripts.walletScript, "V3");
+  const stake = (hash: string) => ({ type: "SCRIPT" as const, value: hash });
+  return [
+    withdrawal.plutus({
+      script: { reference: p.references.admin, scriptHash: p.scripts.s3Hash, version: "V3" },
+      rewardAddress: serializeRewardAddress(p.scripts.s3Hash, true, p.networkId),
+      redeemer: { data: adminRedeemer.updatePermissions(0) as unknown as Data },
+      amount: 0n,
     }),
-  );
+    certificate.stakeRegistration({
+      stake: stake(p.scripts.s1Hash),
+      witness: { plutus: s1Script(p.scripts), redeemer: { data: mConStr0([]) } },
+    }),
+    certificate.stakeRegistration({
+      stake: stake(p.scripts.s2Hash),
+      witness: { plutus: s2Script(p.scripts), redeemer: { data: mConStr0([]) } },
+    }),
+    mint.plutus({
+      script: { reference: p.references.wallet, scriptHash: policyId, version: "V3" },
+      policyId,
+      redeemer: { data: (tx) => walletMintRedeemer(tx.output(WALLET_OUTPUT)) },
+      assets: { [VAULT_TOKEN_NAME]: 1n },
+    }),
+    spend.pubKey({ utxo: p.seedUtxo }),
+    output({
+      label: WALLET_OUTPUT,
+      address: p.scripts.vaultAddress,
+      value: { [policyId + VAULT_TOKEN_NAME]: 1n },
+      datum: {
+        type: "inline",
+        data: walletDatumToData(
+          walletDatum({
+            s1Hash: p.scripts.s1Hash,
+            state: p.state,
+            s2Hash: p.scripts.s2Hash,
+            counters: p.counters,
+          }),
+        ),
+      },
+    }),
+  ];
 }
 
 /** One member's instalment. S2 checks the amount and advances its own counter. */
