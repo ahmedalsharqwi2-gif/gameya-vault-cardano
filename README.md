@@ -29,7 +29,7 @@ The state layout follows the frozen spec's v5.2+ split: the circle state is S1's
 
 This repository's run history starts with its first commit. Before it, the same tree ran on a private working repository: green on the generated cardano-init template alone (commit `1f0ef74`), then green with S1 in the tree (commit `2108571`), and one failure on an abandoned v4 deposit design (commit `9c5553a`) that was removed in the next commit. Those runs are not linked here, because that repository is retired; the runs that count are the ones in this repository's Actions tab.
 
-The first green run in this repository is [run 3](https://github.com/ahmedalsharqwi2-gif/gameya-vault-cardano/actions/runs/48553450532) on commit `1a9127b`: `aiken check` at 63 checks and 0 errors, the off-chain suite at 12 tests, and the devnet step running rather than skipping. [Run 1](https://github.com/ahmedalsharqwi2-gif/gameya-vault-cardano/actions/runs/48552971267) on `86f392a` failed, on the template's gift-card devnet test, which was removed in `1a9127b`.
+The first green run in this repository was [run 3](https://github.com/ahmedalsharqwi2-gif/gameya-vault-cardano/actions/runs/48553450532) on commit `1a9127b`, and the run on `f35f343` is green too: https://github.com/ahmedalsharqwi2-gif/gameya-vault-cardano/actions/runs/48554795171 . Both are `aiken check` at 63 checks and 0 errors, the off-chain suite at 12 tests, and the devnet step running rather than skipping. [Run 1](https://github.com/ahmedalsharqwi2-gif/gameya-vault-cardano/actions/runs/48552971267) on `86f392a` failed, on the template's gift-card devnet test, which was removed in `1a9127b`.
 
 ### Not built yet
 
