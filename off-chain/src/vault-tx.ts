@@ -20,6 +20,31 @@ import { adminRedeemer, circleRedeemer, walletDatum, type CircleState } from "./
 import { VAULT_TOKEN_NAME, type VaultScripts } from "./vault.js";
 
 const LOVELACE = "lovelace";
+/** The library's label for the wallet output it writes on create and deposit. */
+const WALLET_OUTPUT = "wallet";
+
+/**
+ * Leave the wallet output's coin out, so the builder fills the minimum the
+ * output needs. The library funds it at a flat 1.5 ADA, which is under the
+ * chain's min-coin once the datum carries two members: the builder refused it
+ * at 1,827,440 lovelace.
+ */
+function withMinCoinWalletOutput(entries: PartEntry[]): PartEntry[] {
+  const walk = (entry: PartEntry): PartEntry => {
+    if (Array.isArray(entry)) return entry.map(walk) as unknown as PartEntry;
+    const part = entry as unknown as {
+      kind?: string;
+      label?: string;
+      output?: { amount?: Record<string, unknown> };
+    };
+    if (part?.kind !== "output" || part.label !== WALLET_OUTPUT || part.output?.amount === undefined) {
+      return entry;
+    }
+    const { coin: _coin, ...amount } = part.output.amount;
+    return { ...part, output: { ...part.output, amount } } as unknown as PartEntry;
+  };
+  return entries.map(walk);
+}
 
 /** A vault as it exists on chain: the scripts, the wallet UTxO and its state. */
 export type Vault = {
@@ -64,24 +89,26 @@ export function createVaultParts(p: {
   counters: number[];
   networkId: 0 | 1;
 }): PartEntry[] {
-  return walletMintParts({
-    script: walletScript(p.scripts),
-    walletTokenName: VAULT_TOKEN_NAME,
-    seedUtxo: p.seedUtxo,
-    datum: walletDatum({
-      s1Hash: p.scripts.s1Hash,
-      state: p.state,
-      s2Hash: p.scripts.s2Hash,
-      counters: p.counters,
+  return withMinCoinWalletOutput(
+    walletMintParts({
+      script: walletScript(p.scripts),
+      walletTokenName: VAULT_TOKEN_NAME,
+      seedUtxo: p.seedUtxo,
+      datum: walletDatum({
+        s1Hash: p.scripts.s1Hash,
+        state: p.state,
+        s2Hash: p.scripts.s2Hash,
+        counters: p.counters,
+      }),
+      admin: adminCredential(p.scripts),
+      authorizer: {
+        scriptCbor: p.scripts.s3Script,
+        redeemer: adminRedeemer.updatePermissions(0) as unknown as Data,
+      },
+      registerScripts: [s1Script(p.scripts), s2Script(p.scripts)],
+      networkId: p.networkId,
     }),
-    admin: adminCredential(p.scripts),
-    authorizer: {
-      scriptCbor: p.scripts.s3Script,
-      redeemer: adminRedeemer.updatePermissions(0) as unknown as Data,
-    },
-    registerScripts: [s1Script(p.scripts), s2Script(p.scripts)],
-    networkId: p.networkId,
-  });
+  );
 }
 
 /** One member's instalment. S2 checks the amount and advances its own counter. */
