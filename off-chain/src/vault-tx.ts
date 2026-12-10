@@ -28,7 +28,14 @@ import {
   walletSpendRedeemer,
 } from "@contracts-library/meshjs";
 
-import { adminRedeemer, circleRedeemer, walletDatum, type CircleState } from "./vault-datum.js";
+import {
+  adminRedeemer,
+  circleRedeemer,
+  depositRedeemer,
+  walletDatum,
+  type CircleState,
+  type PlutusData,
+} from "./vault-datum.js";
 import { VAULT_TOKEN_NAME, type VaultScripts } from "./vault.js";
 
 const LOVELACE = "lovelace";
@@ -161,6 +168,38 @@ export function createVaultParts(p: {
   ];
 }
 
+/**
+ * The library invokes a depositor script with a unit redeemer, but S2 decodes
+ * `Deposit { index, round }`, so its withdrawal gets the redeemer it expects.
+ */
+function withDepositRedeemer(
+  entries: PartEntry[],
+  scriptHash: string,
+  redeemer: PlutusData,
+): PartEntry[] {
+  return entries.map((entry) => {
+    const part = entry as unknown as {
+      kind?: string;
+      witness?: {
+        type?: string;
+        script?: { scriptHash?: string; code?: string; version?: string };
+        redeemer?: { data?: unknown };
+      };
+    };
+    const script = part?.witness?.script;
+    const hash =
+      script?.scriptHash ??
+      (script?.code !== undefined
+        ? resolveScriptHash(script.code, (script.version ?? "V3") as never)
+        : undefined);
+    if (part?.kind !== "withdrawal" || hash !== scriptHash) return entry;
+    return {
+      ...part,
+      witness: { ...part.witness, redeemer: { data: redeemer as unknown as Data } },
+    } as unknown as PartEntry;
+  });
+}
+
 /** One member's instalment. S2 checks the amount and advances its own counter. */
 export function depositParts(p: {
   vault: Vault;
@@ -169,10 +208,11 @@ export function depositParts(p: {
 }): PartEntry[] {
   const next = [...p.vault.counters];
   next[p.memberIndex] = p.vault.state.round;
-  return [
-    // S2 requires the depositor's own signature.
-    guard.pubKey({ keyHash: p.vault.state.order[p.memberIndex]! }),
-    ...walletDepositParts({
+  return withDepositRedeemer(
+    [
+      // S2 requires the depositor's own signature.
+      guard.pubKey({ keyHash: p.vault.state.order[p.memberIndex]! }),
+      ...walletDepositParts({
     script: walletScript(p.vault.scripts),
     walletUtxo: p.vault.walletUtxo,
     datum: walletDatum({
@@ -181,10 +221,13 @@ export function depositParts(p: {
       s2Hash: p.vault.scripts.s2Hash,
       counters: next,
     }),
-      deposit: [{ unit: LOVELACE, quantity: p.installment.toString() } as Asset],
-      depositorScripts: [s2Script(p.vault.scripts)],
-    }),
-  ];
+        deposit: [{ unit: LOVELACE, quantity: p.installment.toString() } as Asset],
+        depositorScripts: [s2Script(p.vault.scripts)],
+      }),
+    ],
+    p.vault.scripts.s2Hash,
+    depositRedeemer(p.memberIndex, p.vault.state.round),
+  );
 }
 
 /**

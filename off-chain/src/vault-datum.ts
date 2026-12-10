@@ -72,6 +72,10 @@ export const circleRedeemer = {
   claim: (index: number): PlutusData => constr(2, [int(index)]),
 };
 
+/** `DepositRedeemer { Deposit { index, round } }`, what S2 decodes. */
+export const depositRedeemer = (index: number, round: number): PlutusData =>
+  constr(0, [int(index), int(round)]);
+
 /** `AdminRedeemer { Close { wallet_ix }, UpdatePermissions { wallet_ix } }`. */
 export const adminRedeemer = {
   close: (walletIx: number): PlutusData => constr(0, [int(walletIx)]),
