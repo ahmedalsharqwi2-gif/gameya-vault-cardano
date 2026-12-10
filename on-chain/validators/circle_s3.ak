@@ -112,8 +112,16 @@ fn burned(mint: Assets, wallet_hash: ScriptHash) -> Bool {
 
 /// The 18.2 / 25.2 split: the wallet's min-ADA comes off the top and joins
 /// order[0]; the rest is split by each member's remaining entitlement; any
-/// share below min-ADA is merged into order[0]; if the whole remaining value is
-/// below N * min-ADA everything goes to order[0].
+/// share below min-ADA is merged into order[0].
+///
+/// 18.2's small-balance cutoff says: when `left` plus the transaction's surplus
+/// is below N * min-ADA, pay everything to order[0] and nothing to anyone else.
+/// A validator cannot see the surplus (the stake refunds are not inputs it can
+/// read), so the cutoff can only be applied to `left` alone. Applying it to
+/// `left` alone as a requirement would divert members' shares to order[0]
+/// whenever the surplus pushed the balance back over the line, so the branch is
+/// permitted when `left` is below the line and never forced. Above the line it
+/// is refused outright, because there the surplus cannot change the answer.
 fn sweep(
   outputs: List<Output>,
   state: CircleState,
@@ -164,44 +172,41 @@ fn sweep(
     Some(share) -> if share >= min_ada { share } else { 0 }
     None -> 0
   }
-  let everything_to_order0 = left < n * min_ada
-  let order0_floor =
-    if everything_to_order0 {
-      wallet_lovelace
-    } else {
-      own_share + merged + min_ada
-    }
-  and {
-    // no output goes to anyone but a member key hash
-    list.all(outputs, fn(output) {
-      list.any(members, fn(member) {
-        output.address.payment_credential == VerificationKey(member)
-      })
-    }),
-    // order[0] takes exactly one output and absorbs the reserve, the merged
-    // shares and any surplus
-    count_to(outputs, order0) == 1,
+  // the reserve, plus whatever shares were merged into order[0]
+  let order0_floor = own_share + merged + min_ada
+  let small_regime = left < n * min_ada
+  let only_members = list.all(outputs, fn(output) {
+    list.any(members, fn(member) {
+      output.address.payment_credential == VerificationKey(member)
+    })
+  })
+  let order0_once = count_to(outputs, order0) == 1
+  let order0_at_least = fn(floor: Int) {
     list.all(outputs, fn(output) {
       if output.address.payment_credential == VerificationKey(order0) {
-        lovelace_of(output.value) >= order0_floor
+        lovelace_of(output.value) >= floor
       } else {
         True
       }
-    }),
-    // every other member with a payable share gets exactly that share, and a
-    // member whose share is below min-ADA gets nothing
+    })
+  }
+  // Branch A: every other member with a payable share gets exactly that share,
+  // a member whose share is below min-ADA gets nothing, and order[0] takes at
+  // least its floor (it absorbs the reserve, the merged shares and the surplus).
+  let shares_paid = and {
+    order0_once,
+    order0_at_least(order0_floor),
     list.all(
       list.indexed_map(members, fn(index, member) { Pair(member, index) }),
       fn(pair) {
         let member = pair.1st
-        let index = pair.2nd
-        let share = when list.at(shares, index) is {
+        let share = when list.at(shares, pair.2nd) is {
           Some(share) -> share
           None -> 0
         }
         if member == order0 {
           True
-        } else if share < min_ada || everything_to_order0 {
+        } else if share < min_ada {
           count_to(outputs, member) == 0
         } else {
           count_to(outputs, member) == 1 && list.all(
@@ -218,6 +223,16 @@ fn sweep(
       },
     ),
   }
+  // Branch B: 18.2's small-balance cutoff, permitted only below the line.
+  let all_to_order0 = and {
+    small_regime,
+    order0_once,
+    order0_at_least(wallet_lovelace),
+    list.all(members, fn(member) {
+      member == order0 || count_to(outputs, member) == 0
+    }),
+  }
+  and { only_members, shares_paid || all_to_order0 }
 }
 
 fn count_to(outputs: List<Output>, member: VerificationKeyHash) -> Int {
@@ -267,6 +282,10 @@ const min_ada = 2 * ada
 const installment = 100 * ada
 
 fn config() -> AdminConfig {
+  config_with(min_ada)
+}
+
+fn config_with(min_ada: Lovelace) -> AdminConfig {
   AdminConfig { members: [alice, bob, carol], min_ada }
 }
 
@@ -329,8 +348,20 @@ fn run_close(
   signers: List<VerificationKeyHash>,
   mint: Assets,
 ) -> Bool {
+  run_close_with(config(), state, counters, wallet_lovelace, outputs, signers, mint)
+}
+
+fn run_close_with(
+  config: AdminConfig,
+  state: CircleState,
+  counters: List<Int>,
+  wallet_lovelace: Int,
+  outputs: List<Output>,
+  signers: List<VerificationKeyHash>,
+  mint: Assets,
+) -> Bool {
   circle_s3.withdraw(
-    config(),
+    config,
     Close { wallet_ix: 0 },
     Script(#"e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1"),
     Transaction {
@@ -452,6 +483,49 @@ test close_while_active_needs_only_the_signatures() {
   run_close(
     circle_state([False, False, False], -1, Active),
     [-1, -1, -1],
+    102 * ada,
+    [pay(alice, 102 * ada)],
+    all_sign,
+    burn(),
+  )
+}
+
+test close_pays_members_when_the_wallet_is_below_n_min_ada() {
+  // left = 7 ADA is below N * min-ADA = 9 ADA, but the transaction's surplus is
+  // invisible to the validator, so paying each member its share must be allowed.
+  run_close_with(
+    config_with(3 * ada),
+    circle_state([True, False, False], 1, Aborted),
+    [1, 1, 1],
+    10 * ada,
+    [
+      pay(alice, 3 * ada),
+      pay(bob, 7 * ada / 2),
+      pay(carol, 7 * ada / 2),
+    ],
+    all_sign,
+    burn(),
+  )
+}
+
+test close_below_the_line_may_give_everything_to_order0() {
+  run_close_with(
+    config_with(3 * ada),
+    circle_state([True, False, False], 1, Aborted),
+    [1, 1, 1],
+    10 * ada,
+    [pay(alice, 10 * ada)],
+    all_sign,
+    burn(),
+  )
+}
+
+test fail_close_all_to_order0_when_the_wallet_covers_every_member() fail {
+  // left = 100 ADA, N * min-ADA = 6 ADA: the cutoff cannot apply, so carol's
+  // exact share may not be handed to order[0].
+  run_close(
+    circle_state([True, True, False], 1, Aborted),
+    [1, 1, 1],
     102 * ada,
     [pay(alice, 102 * ada)],
     all_sign,
