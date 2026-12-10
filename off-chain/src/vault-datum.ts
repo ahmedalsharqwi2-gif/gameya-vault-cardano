@@ -1,13 +1,16 @@
 // Gameya Vault: datum and redeemer encoders.
 //
 // The on-chain types are Aiken records, so each is `Constr 0` with its fields
-// in declaration order. Everything here is plain data in the detailed JSON
-// schema Mesh reads, which keeps it testable without a chain.
+// in declaration order. Values here are Mesh's own `Data` shape
+// (`{ alternative, fields }` for a constructor), which is what a redeemer and a
+// datum field take; the script parameters in ./vault.ts use the detailed JSON
+// schema (`{ constructor, fields }`) because that is what `applyParamsToScript`
+// reads.
 
 import type { Data } from "@meshsdk/core";
 
 export type PlutusData =
-  | { constructor: number; fields: PlutusData[] }
+  | { alternative: number; fields: PlutusData[] }
   | { bytes: string }
   | { int: number }
   | { list: PlutusData[] };
@@ -16,7 +19,7 @@ export const bytes = (hex: string): PlutusData => ({ bytes: hex });
 export const int = (n: number | bigint): PlutusData => ({ int: Number(n) });
 export const list = (items: PlutusData[]): PlutusData => ({ list: items });
 export const constr = (index: number, fields: PlutusData[] = []): PlutusData => ({
-  constructor: index,
+  alternative: index,
   fields,
 });
 
