@@ -316,7 +316,12 @@ const vaultUtxo = async (provider: YaciProvider, address: string, unit: string) 
         "second publish build",
         180_000,
         builder.build(
-          publishScriptsParts({ address: bobAddress, scripts: scripts2, members }),
+          publishScriptsParts({
+            address: bobAddress,
+            scripts: scripts2,
+            members,
+            registerAdmin: false,
+          }),
           { payer: bob },
         ),
       );

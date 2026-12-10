@@ -55,6 +55,13 @@ export function publishScriptsParts(p: {
   address: string;
   scripts: VaultScripts;
   members: string[];
+  /**
+   * Register S3's stake credential. S3 is parameterized by the member list and
+   * the min-ADA figure only, so a second vault in the same run derives the same
+   * S3 hash and its credential is already registered: pass false then, or the
+   * ledger refuses the duplicate registration.
+   */
+  registerAdmin?: boolean;
 }): PartEntry[] {
   // No lovelace: a reference-script output costs about 24 ADA for a 5 KB
   // script, so the builder fills the minimum the output needs.
@@ -64,10 +71,14 @@ export function publishScriptsParts(p: {
     // create transaction withdraws from it; Conway's registration certificate
     // runs its `publish` handler, which requires every member's signature.
     p.members.map((keyHash) => guard.pubKey({ keyHash })),
-    certificate.stakeRegistration({
-      stake: { type: "SCRIPT" as const, value: p.scripts.s3Hash },
-      witness: { plutus: s3Script(p.scripts), redeemer: { data: mConStr0([]) } },
-    }),
+    ...(p.registerAdmin === false
+      ? []
+      : [
+          certificate.stakeRegistration({
+            stake: { type: "SCRIPT" as const, value: p.scripts.s3Hash },
+            witness: { plutus: s3Script(p.scripts), redeemer: { data: mConStr0([]) } },
+          }),
+        ]),
     output({
       label: REF_WALLET,
       address: p.address,
