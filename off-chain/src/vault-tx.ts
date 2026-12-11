@@ -130,6 +130,13 @@ export function createVaultParts(p: {
   networkId: 0 | 1;
   /** Where the wallet script and S3 live as reference scripts. */
   references: { wallet: OutRef; admin: OutRef };
+  /**
+   * Lovelace for the vault output. Omitted, the builder fills the ledger
+   * minimum for the output's shape. Pass it to create a vault that already
+   * holds the round's pot, which is what the invariants suite does so that an
+   * early payout is affordable and the script, not the builder, refuses it.
+   */
+  lovelace?: bigint;
 }): PartEntry[] {
   const policyId = resolveScriptHash(p.scripts.walletScript, "V3");
   const stake = (hash: string) => ({ type: "SCRIPT" as const, value: hash });
@@ -160,7 +167,10 @@ export function createVaultParts(p: {
     output({
       label: WALLET_OUTPUT,
       address: p.scripts.vaultAddress,
-      value: { [policyId + VAULT_TOKEN_NAME]: 1n },
+      value: {
+        ...(p.lovelace === undefined ? {} : { lovelace: p.lovelace }),
+        [policyId + VAULT_TOKEN_NAME]: 1n,
+      },
       datum: {
         type: "inline",
         data: walletDatumToData(

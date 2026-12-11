@@ -24,7 +24,7 @@ The lower validity bound must be strictly past the current round's end including
 
 ## 16.3, 18.2 and 19.4: individual claims
 
-A claim pays exactly the entitlement to the named member if it is at least the configured minimum, the status is Aborted and that flag was not already set. The entitlement is based on recorded contributions that did not go into a completed payout. S1 sets exactly that member's claimed flag and keeps the counters and native assets. A late deposit still adds the full installment and advances the applicable counter. It does not clear a claimed flag; after a claim, value that remains belongs to the Close calculation.
+A claim pays exactly the entitlement to the named member if it is at least the configured minimum, the status is Aborted and that flag was not already set. The entitlement is based on recorded contributions that did not go into a completed payout. S1 sets exactly that member's claimed flag and keeps the counters and native assets. A late deposit still adds the full installment and advances the applicable counter. It does not clear a claimed flag; after a claim, value that remains belongs to the Close calculation. As implemented in `circle_s1.ak`, a claim also allows the fee payer's own change output, with the same bound a payout uses: exactly one output pays the entitlement in lovelace to the named member and no native asset, and the lovelace in outputs outside the wallet is at most the lovelace in inputs outside the wallet plus the entitlement, so no wallet value can reach any other output.
 
 ## 18.1, 18.2 and 25.2: aborted Close
 
