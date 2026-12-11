@@ -582,6 +582,45 @@ test payout_ok() {
   )
 }
 
+// ---- properties over a grid
+//
+// Each test below checks the invariant for every value in a grid, not only for
+// one hand-picked case. Aiken has no exception handling in tests, so a refused
+// transaction can only be asserted by a `fail` test; these cover the accepting
+// side of the invariant, and the `fail_*` tests above cover the refusing side.
+
+test payout_is_accepted_across_a_grid_of_balances() {
+  let s = active(0)
+  list.all([0, 1, 999, 1_000_000, 50_000_000], fn(extra) {
+    let wallet_lovelace = extra + pot
+    run(
+      Payout { round: 0 },
+      s,
+      [0, 0, 0],
+      wallet_lovelace,
+      [
+        wallet_out(CircleState { ..s, round: 1 }, [0, 0, 0], wallet_lovelace - pot),
+        pay(alice, pot),
+      ],
+      range(start, start + period),
+    )
+  })
+}
+
+test abort_keeps_the_wallet_exactly_across_a_grid_of_values() {
+  let s = active(0)
+  list.all([2_000_000, 5_000_000, 1_000_000_000], fn(wallet_lovelace) {
+    run(
+      Abort { round: 0 },
+      s,
+      [0, 0, 0],
+      wallet_lovelace,
+      [wallet_out(CircleState { ..s, status: Aborted, abort_round: 0 }, [0, 0, 0], wallet_lovelace)],
+      range(start + period + grace + 1, start + 2 * period + grace),
+    )
+  })
+}
+
 test fail_payout_before_the_window_opens() fail {
   let s = active(1)
   let wallet_lovelace = 5_000_000 + pot

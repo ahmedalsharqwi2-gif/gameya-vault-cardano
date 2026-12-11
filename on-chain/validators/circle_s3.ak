@@ -413,6 +413,54 @@ test fail_close_clips_a_share_to_the_reserve() fail {
   )
 }
 
+// ---- properties over a grid
+//
+// The accepting side of the sweep's invariants, over a grid rather than one
+// case: members' shares stay exact while order[0] absorbs any surplus, and a
+// vault with nothing left to claim splits what remains evenly.
+
+test close_keeps_every_share_exact_across_a_grid_of_surpluses() {
+  // left is split in proportion to the remaining entitlements, so a surplus in
+  // the wallet raises every member's share; order[0] keeps the reserve and the
+  // integer-division remainder, and no member's share is clipped.
+  list.all([0, 1, 999, 1_000_000, 7_000_000], fn(surplus) {
+    let wallet_lovelace = 302 * ada + surplus
+    let left = wallet_lovelace - min_ada
+    let share = left * 100 * ada / (300 * ada)
+    run_close(
+      circle_state([False, False, False], 1, Aborted),
+      [1, 1, 1],
+      wallet_lovelace,
+      [
+        pay(alice, min_ada + share + left - 3 * share),
+        pay(bob, share),
+        pay(carol, share),
+      ],
+      all_sign,
+      burn(),
+    )
+  })
+}
+
+test close_with_nothing_claimable_splits_evenly_across_a_grid_of_balances() {
+  list.all([302 * ada, 302 * ada + 1, 305 * ada, 600 * ada], fn(wallet_lovelace) {
+    let left = wallet_lovelace - min_ada
+    let share = left / 3
+    run_close(
+      circle_state([True, True, True], 1, Aborted),
+      [1, 1, 1],
+      wallet_lovelace,
+      [
+        pay(alice, min_ada + share + left - 3 * share),
+        pay(bob, share),
+        pay(carol, share),
+      ],
+      all_sign,
+      burn(),
+    )
+  })
+}
+
 test close_gives_the_surplus_to_order0() {
   run_close(
     circle_state([True, True, False], 1, Aborted),
