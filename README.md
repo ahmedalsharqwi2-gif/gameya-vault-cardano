@@ -85,6 +85,10 @@ GAMEYA asset name (hex): `47414d455941`. Settings asset name (hex): `73657474696
 
 Chain evidence: Koios Preprod [transaction info](https://preprod.koios.rest/api/v1/tx_info), [transaction CBOR](https://preprod.koios.rest/api/v1/tx_cbor), and [epoch parameters](https://preprod.koios.rest/api/v1/epoch_params).
 
+## Limits and threat model
+
+[THREAT-MODEL.md](THREAT-MODEL.md) lists each attack a vault faces, the rule that refuses it and the test that proves the refusal, followed by the limits this design accepts: no pause, no key recovery, no expulsion, a per-deployment minimum-ADA parameter, and no third-party audit.
+
 ## Implementation notes
 
 [SPEC.md](SPEC.md) documents the implementation with section numbers used in the validator comments. The points below explain a few important limits.
