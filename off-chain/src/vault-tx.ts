@@ -130,13 +130,6 @@ export function createVaultParts(p: {
   networkId: 0 | 1;
   /** Where the wallet script and S3 live as reference scripts. */
   references: { wallet: OutRef; admin: OutRef };
-  /**
-   * Lovelace to put in the vault output. Omitted, the builder fills the ledger
-   * minimum for the output's shape, which is the right amount for a deployment
-   * that measures its own minimum. Pass it when the create must carry exactly
-   * the S1 min-ADA parameter, which the creation rule compares against.
-   */
-  lovelace?: bigint;
 }): PartEntry[] {
   const policyId = resolveScriptHash(p.scripts.walletScript, "V3");
   const stake = (hash: string) => ({ type: "SCRIPT" as const, value: hash });
@@ -167,10 +160,7 @@ export function createVaultParts(p: {
     output({
       label: WALLET_OUTPUT,
       address: p.scripts.vaultAddress,
-      value: {
-        ...(p.lovelace === undefined ? {} : { lovelace: p.lovelace }),
-        [policyId + VAULT_TOKEN_NAME]: 1n,
-      },
+      value: { [policyId + VAULT_TOKEN_NAME]: 1n },
       datum: {
         type: "inline",
         data: walletDatumToData(
