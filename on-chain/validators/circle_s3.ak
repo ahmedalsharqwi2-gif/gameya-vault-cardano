@@ -387,6 +387,32 @@ test close_splits_the_remaining_entitlements() {
   )
 }
 
+test close_splits_exactly_when_the_wallet_holds_the_reserve_and_the_entitlements() {
+  // 2 ADA reserve + three 100 ADA entitlements. left = 300 ADA, so each member
+  // gets exactly one entitlement and order[0] gets the reserve plus its own
+  // share: nothing is shifted from one member to another.
+  run_close(
+    circle_state([False, False, False], 1, Aborted),
+    [1, 1, 1],
+    302 * ada,
+    [pay(alice, 102 * ada), pay(bob, 100 * ada), pay(carol, 100 * ada)],
+    all_sign,
+    burn(),
+  )
+}
+
+test fail_close_clips_a_share_to_the_reserve() fail {
+  // Same vault, but order[0] takes one lovelace out of bob's share.
+  run_close(
+    circle_state([False, False, False], 1, Aborted),
+    [1, 1, 1],
+    302 * ada,
+    [pay(alice, 102 * ada + 1), pay(bob, 100 * ada - 1), pay(carol, 100 * ada)],
+    all_sign,
+    burn(),
+  )
+}
+
 test close_gives_the_surplus_to_order0() {
   run_close(
     circle_state([True, True, False], 1, Aborted),

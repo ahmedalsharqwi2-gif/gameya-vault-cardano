@@ -74,6 +74,7 @@ validator circle_s1(config: CircleConfig) {
           wallet,
           wallet_token_name,
           members,
+          min_ada,
         )
       _ -> allowed
     }
@@ -353,6 +354,7 @@ fn initial_counters_ok(
   wallet: Credential,
   token_name: AssetName,
   members: List<VerificationKeyHash>,
+  min_ada: Lovelace,
 ) -> Bool {
   expect Some(output) = wallet_output(self, wallet, token_name)
   expect InlineDatum(raw) = output.datum
@@ -360,6 +362,10 @@ fn initial_counters_ok(
   expect [Pair(_, data)] = datum.depositors
   expect counters: Counters = data
   and {
+    // The Close reserve is this same parameter (25.2), and the vault's value
+    // only grows after creation, so requiring it here means the reserve is
+    // always covered and a share can never be silently clipped by it.
+    lovelace_of(output.value) >= min_ada,
     list.length(counters.last_paid_round) == list.length(members),
     list.all(counters.last_paid_round, fn(counter) { counter == -1 }),
   }
@@ -996,6 +1002,10 @@ fn registration() -> Certificate {
 }
 
 fn published(state: CircleState, counters: List<Int>) -> Bool {
+  published_with(5_000_000, state, counters)
+}
+
+fn published_with(wallet_lovelace: Int, state: CircleState, counters: List<Int>) -> Bool {
   let no_redeemer: Data = 0
   circle_s1.publish(
     config(),
@@ -1018,7 +1028,7 @@ fn published(state: CircleState, counters: List<Int>) -> Bool {
         },
       ],
       outputs: [
-        wallet_out(state, counters, 5_000_000),
+        wallet_out(state, counters, wallet_lovelace),
       ],
       certificates: [registration()],
       redeemers: [
@@ -1030,6 +1040,16 @@ fn published(state: CircleState, counters: List<Int>) -> Bool {
 
 test publish_accepts_a_legal_first_state() {
   published(active(0), [-1, -1, -1])
+}
+
+test publish_accepts_a_first_output_at_exactly_min_ada() {
+  published_with(min_ada, active(0), [-1, -1, -1])
+}
+
+test fail_publish_with_a_first_output_below_min_ada() fail {
+  // The Close reserve is min_ada: a vault created with less than that would
+  // have the reserve clipped from the members' shares at Close.
+  published_with(min_ada - 1, active(0), [-1, -1, -1])
 }
 
 test fail_publish_with_an_order_that_is_not_the_member_set() fail {
