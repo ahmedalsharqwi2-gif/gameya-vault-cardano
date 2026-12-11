@@ -6,6 +6,21 @@ A gameya is a rotating savings circle familiar in Egypt. A fixed group pays an i
 
 Built for the Cardano DevX Hackathon, 10-13 December 2026, with [cardano-init](https://github.com/input-output-hk/cardano-init) and [ContractsLibrary](https://github.com/input-output-hk/contracts-library).
 
+## Check it in five minutes
+
+Prerequisites: Node.js 22 or newer, `just`, and Aiken. The devnet suite also needs Yaci DevKit, installed with `npm install -g @bloxbean/yaci-devkit@0.12`; without it the devnet stage skips itself, and with `CARDANO_INIT_REQUIRE_DEVNET=1` it fails instead of skipping quietly.
+
+```bash
+git clone https://github.com/ahmedalsharqwi2-gif/gameya-vault-cardano && cd gameya-vault-cardano
+just build                                            # validators, blueprint, off-chain TypeScript
+(cd on-chain && aiken check)                          # 70 checks, 0 errors, 4 warnings
+CARDANO_INIT_REQUIRE_DEVNET=1 VAULT_E2E=1 just test    # unit, frontend and live-devnet suites
+```
+
+`aiken check` is where the refusals live: 45 of the 70 checks are `test fail_*` cases, one per invalid state, listed in the attack table under [Limits and threat model](#limits-and-threat-model).
+
+Verified from a fresh clone on a clean runner by [CI run 48674213269](https://github.com/ahmedalsharqwi2-gif/gameya-vault-cardano/actions/runs/48674213269) on `2d0b352`, the commit this repository is submitted at: `just build` and `just test` with the devnet required rather than skipped, 70 Aiken checks, 14 off-chain tests and 21 confirmed devnet transactions. From a fresh clone on a laptop, `just build` was verified here (0 errors); the full `just test` was verified on CI, not on that laptop. Every piece of on-chain evidence below was produced from this commit's blueprint.
+
 ## Status
 
 Honest state of the repository, kept current. Last updated 11 December 2026.
@@ -83,7 +98,106 @@ GAMEYA asset name (hex): `47414d455941`. Settings asset name (hex): `73657474696
 
 **Settings timing, earlier deployment.** A separate first Preprod run kept threshold 1 after a change and used a 2,000,000-lovelace parameter. That run proved the S3-authorized Settings propose/apply path. Its 180-second proposal validity window opened at 16:19:01 UTC on 10 December; the 180-second delay made apply eligible at 16:25:01. Apply `c1f131ea15cfb10ccdfa8038be29c2a3ee7a099760a2c9b7fcbace668faf6653` landed at 16:26:18 (block 5,513,276), 77 seconds after eligibility with a conservative wait. Neither newer 2-of-2 instance was lowered.
 
+### Two more vaults on the same commit (11 December 2026)
+
+A circle has one round per member: S2 refuses a deposit whose round is not below the member count. The two-member demonstration vault above therefore has exactly two rounds, and its round 1 window closed unpaid, which is why it stops after round 0. To show a rotation that keeps paying, two more vaults were deployed on the same commit with a short round, so several rounds fit inside their windows.
+
+**The rotation, in one line.** Nine deposits across three rounds, three payouts inside their windows, 15 tADA each, one per member: `20229284def1a4bceafa60138d3f05dc232d2c5a2205b89218c55a889c0df458` paid member 0 in block 5,515,784, `ca98a77805584404a0b14c481c31acab739a22d16939e917762d703e6db7500a` paid member 1 in block 5,515,817, and `1dfbc8da2b6c718f29846bff20a0b631e896d6ebe9dbfa6a527fac3b0d5e358b` paid member 2 in block 5,515,863.
+
+**Value preservation, from the transactions themselves.** After every payout the vault holds exactly 1,973,980 lovelace, its own min-ADA reserve, and the fee never comes out of the vault. In each of the three payouts the vault input is 16,973,980 and the vault output is 1,973,980, a debit of exactly the 15,000,000 pot, and the fee is the payer's input minus the payer's outputs. Round 2, transaction `1dfbc8da...`: the payer's input is 9,301,146,057, its change output is 9,300,321,247, and the difference is 824,810, which is the fee the transaction records. Rounds 0 and 1 have the same shape, at 825,754 and 824,580. So the payer pays the fee, the member receives exactly the pot, and the vault's balance is untouched.
+
+**What this is, and what it is not.** It is a value-preservation check for this rotation on one vault: every deposit and every payout landed inside its round's window, each payout left the vault at its reserve, and the datum's round advanced past the last round when the rotation finished. It is not a proof that every path works. It does not show the abort, claim or Close path, and it says nothing about a vault whose round window lapses.
+
+The three sets of evidence in this README are separate, and none of them borrows the others' credit:
+
+| Evidence | What it shows | Where |
+| --- | --- | --- |
+| Rotation on one vault | nine deposits over three rounds and three payouts to three different members, inside their windows, with the vault's value preserved | this section |
+| Refusal tests | 45 on-chain `test fail_*` cases of ours, one per invalid state, run by `aiken check`; every one is named in the attack table above | `on-chain/validators/` |
+| Abort, claim and Close | the exit path, on the separate recovery vault, not on either rotation vault | the recovery table above |
+
+Two members, two payouts. Round 10 minutes, grace 10 minutes.
+
+| | |
+| --- | --- |
+| Vault address | `addr_test1wpgx3gcss84kqs2nr99l0x75r4gvqpu0az8zrjn57dqdepq4fn9t8` |
+| Wallet script and GAMEYA NFT policy | `5068a31081eb604153194bf79bd41d50c0078fe88e21ca74f340dc84` |
+| S1 / S2 / S3 | `ee9315ba81a4697807eda79eb32561c3f1b07abaf444cd8f6eb9dfe5` / `f71cfcafe46763b5322cd69d919ddfcc6946df1a857b0ad94281bd44` / `5e755da65034949062e2ac9bda03fb92df2854926e64441cdfe25955` |
+| Create | `3be5810deeb45f347b80d60142c8cf37f1000f293ec8d2fcc1d1e6420d752130`, 1,827,440 lovelace |
+| Round 0 | deposits `3558e2af8d6f98aea008e5ad2ab185704125b222588a1b0fc023f5876646d259`, `6c093ff661926513248080b4890cc355d744539e5f558688bd23a9bec7b61a6e`; payout to member 0 `f3cc81988591c7a64e27b8d363880a076ba33af4925a256967b32410edfa5882`, 10 tADA |
+| Round 1 | deposits `3296c198c66355755c48e01b314a32130b00c4a2f9db16be680a0ba2d86c5732`, `67b8051b01aa1cd399fd6459640b55df9023879dad5187ca358a4281616013e4`; payout to member 1 `0b1db632edff0a82e93cadfb0f66fbd6889e9909476a8fe9bfc5cfbf18d4e0cb`, 10 tADA, block 5,515,720 |
+
+Three members, three payouts. Round 15 minutes, grace 15 minutes. Each member took the pot once.
+
+| | |
+| --- | --- |
+| Vault address | `addr_test1wr9kzhec2exuh2dqp4cwakzp4fdcn7976vcj44h8q2dm57cwg8wnf` |
+| Wallet script and GAMEYA NFT policy | `cb615f38564dcba9a00d70eed841aa5b89f8bed3312ad6e7029bba7b` |
+| S1 / S2 / S3 | `9c58dc85b282534c67623bfa086d83d528e33f7cb3406e5ef6b0d825` / `7717222fcbd30e116b157a657ee1c9287a7fbee12f9abdaeb5774156` / `3e9d1fe461a57ee3b977cacd07aacec6430d213832fb849aec612338` |
+| Create | `5028a9055d25cf6a30254bc14481e2be227765f41337a047a6f81976affc458c`, 1,973,980 lovelace |
+| Round 0 | deposits `1200517e8b6ee6ecd5aada17845afabf01eae28ea3cedb91ad052a25de2b874a`, `2562fa826cb807ce254891bedfff85d5a2c286f616190e092e802ad81b9857bc`, `fd8ff02ce3449ee4a6698afde3c0267048e7e8c4c5699676d49bc355acb87071`; payout to member 0 `20229284def1a4bceafa60138d3f05dc232d2c5a2205b89218c55a889c0df458`, 15 tADA, block 5,515,784 |
+| Round 1 | deposits `7e09a271e55b04a842d032c50470dda6f340f70f2b8c42c781a20ac5bea8147f`, `458bb37808d3a79c18cf0a76b20344a64e206954478ed94ae68b9abbd7de9e7d`, `8e0107488680de2ece661a7691ef77c044a402501321c44774b6718806ea0030`; payout to member 1 `ca98a77805584404a0b14c481c31acab739a22d16939e917762d703e6db7500a`, 15 tADA, block 5,515,817 |
+| Round 2 | deposits `0f8b789a8a42386b2dd33021252553740effe96e271d6f4c781bd62ac78f46c7`, `492296163b35e9e39e537bdef3ba34e703bb5ab5ac16093f9d33f291b71d8ea9`, `a15c7149d8a5c4849c514f357d7504b6dbed42f98675bf204a45ff10af0d01f3`; payout to member 2 `1dfbc8da2b6c718f29846bff20a0b631e896d6ebe9dbfa6a527fac3b0d5e358b`, 15 tADA, block 5,515,863 |
+
 Chain evidence: Koios Preprod [transaction info](https://preprod.koios.rest/api/v1/tx_info), [transaction CBOR](https://preprod.koios.rest/api/v1/tx_cbor), and [epoch parameters](https://preprod.koios.rest/api/v1/epoch_params).
+
+## Limits and threat model
+
+Every attack on the money, what must happen instead, and the test that proves it. The tests are `test` blocks in `on-chain/validators/`, so `aiken check` runs all of them in one command; none of them needs a network. Refusals are cheap: the build or the evaluation fails, so nothing reaches the chain.
+
+| Attack | What must happen | Proving test |
+| --- | --- | --- |
+| Deposit twice in the same round | Refused: that member's counter is already at this round | `circle_s2` `fail_paying_the_same_round_twice` |
+| Deposit for a round that has not opened | Refused: the round must equal the circle's current round | `circle_s2` `fail_paying_in_advance` |
+| Skip a round | Refused: no gap in the counters | `circle_s2` `fail_skipping_a_round` |
+| Move another member's counter | Refused: only the depositor's own entry changes | `circle_s2` `fail_when_another_members_counter_moves` |
+| Deposit after the circle's last round | Refused: one round per member, so the counter cannot pass it | `circle_s2` `fail_deposit_after_the_last_round` |
+| Pay out before every member has paid | Refused: every counter must be at the round being paid | `circle_s1` `fail_payout_with_a_member_who_has_not_paid` |
+| Move a counter during the payout | Refused: counters in, counters out | `circle_s1` `fail_payout_that_moves_a_counter` |
+| Pay a round that is not the current one | Refused: the state's round must equal the redeemer's | `circle_s1` `fail_payout_that_skips_a_round` |
+| Pay the wrong member | Refused: exactly one output pays `order[round]` | `circle_s1` `fail_payout_to_the_wrong_member` |
+| Pay one lovelace short of the pot | Refused: the wallet's debit must equal installment times member count | `circle_s1` `fail_payout_one_lovelace_short` |
+| Hide a short pot behind a change output | Refused: the debit is measured on the NFT-bearing input | `circle_s1` `fail_payout_with_a_change_output_but_a_short_pot` |
+| Route a stray UTxO at the wallet to a member | Refused: what may leave is bounded by what enters outside the wallet | `circle_s1` `fail_payout_that_routes_a_stray_utxo_to_a_member` |
+| Pay out before the window opens | Refused: the validity lower bound must be inside the window | `circle_s1` `fail_payout_before_the_window_opens` |
+| Pay out after the window closes | Refused: the upper bound must be inside the window | `circle_s1` `fail_payout_after_the_window_closes` |
+| Widen the validity range past one period | Refused: the range width is capped at one period | `circle_s1` `fail_payout_range_wider_than_a_period` |
+| Pay a round that was aborted | Refused: the status must be Active | `circle_s1` `fail_payout_after_an_abort` |
+| Take value out of the wallet with the pot | Refused: no output may leave the wallet except the pot | `circle_s1` `fail_payout_with_a_native_asset_leaving` |
+| Add a native asset on the way in | Refused: native assets in equal native assets out | `circle_s2` `fail_with_a_native_asset_added` |
+| Spend the wallet so that it gains value | Refused: a spend cannot increase the wallet | `wallet` `fail_spend_that_gains_value` |
+| Close with one member missing | Refused: every member must sign | `circle_s3` `fail_close_with_one_member_missing` |
+| Close and pay a non-member | Refused: payees are the member set | `circle_s3` `fail_close_pays_a_non_member` |
+| Close one lovelace off | Refused: every share is exact | `circle_s3` `fail_close_off_by_one_lovelace` |
+| Close and send the surplus to another member | Refused: the surplus can only join `order[0]` | `circle_s3` `fail_close_sends_the_surplus_to_another_member` |
+| Close without burning the NFT | Refused: the wallet token is burned exactly once | `circle_s3` `fail_close_without_the_burn` |
+| Close against a decoy datum | Refused: the member set comes from the parameter, not the datum | `circle_s3` `fail_close_when_the_datum_has_another_member_set` |
+| Close everything to `order[0]` when the wallet covers everyone | Refused above the small-balance line | `circle_s3` `fail_close_all_to_order0_when_the_wallet_covers_every_member` |
+| Close the wallet without the admin script | Refused: Close is an S3 withdrawal | `wallet` `fail_close_without_the_admin` |
+| Spend below the configured threshold | Refused: the spend needs the M signatures | `wallet` `fail_spend_below_the_threshold` |
+| Spend with the spender script silent | Refused: the spender must run in the same transaction | `wallet` `fail_spend_when_the_spender_did_not_run` |
+| Sign a vault spend without every member | Refused: the signature check on the vault credential | `circle_s2` `fail_without_the_members_signature` |
+| Sign a vault spend as a non-member | Refused: only key hashes in the member set count | `circle_s2` `fail_with_a_non_member_signing` |
+| Publish a vault with another member set | Refused: the order must be exactly the member set | `circle_s1` `fail_publish_with_an_order_that_is_not_the_member_set` |
+| Publish with too few counters | Refused: one counter per member | `circle_s1` `fail_publish_with_too_few_counters` |
+| Claim twice, or claim while still Active | Refused: the claimed flag and the Aborted status are checked | `circle_s1` `fail_claim_twice`, `fail_claim_while_the_circle_is_active` |
+| Claim below min-ADA, or the wrong amount | Refused: the entitlement is exact and must clear min-ADA | `circle_s1` `fail_claim_below_min_ada`, `fail_claim_with_the_wrong_amount` |
+| Abort while the round can still be paid | Refused: abort opens only after the window closes | `circle_s1` `fail_abort_before_the_window_closes` |
+| Abort and take lovelace, or move the round | Refused: an abort moves state and no value | `circle_s1` `fail_abort_that_takes_lovelace`, `fail_abort_that_also_changes_the_round` |
+
+Who can do what:
+
+| Actor | Holds | Can |
+| --- | --- | --- |
+| Member | one signing key per member | sign deposits, payouts, aborts, claims and Close |
+| Payer | any wallet | pay the fee of any transaction, and so trigger any action the rules allow |
+| Outsider | nothing | build transactions that must be refused |
+
+The circle has no administrator, no owner key and no upgrade path. The Settings UTxO the wallet reads carries the M-of-N threshold, and this deployment authorizes that UTxO with S3, so raising the threshold needs every member.
+
+One attack is not prevented and is worth naming: anyone can let a round's window lapse and abort, and the members then claim their contributions back instead of the scheduled payout arriving. It is a deliberate trade, because an abort moves no value, and the alternative needs a human to judge fairness.
+
+The limits this design accepts: no pause, no key recovery, no expulsion, a per-deployment minimum-ADA parameter, no third-party audit, a round window that lives in the datum so a late round can only be aborted, and a member address that creation does not check for script-address types.
 
 ## Implementation notes
 
