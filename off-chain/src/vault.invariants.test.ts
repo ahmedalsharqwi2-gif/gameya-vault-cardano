@@ -257,6 +257,10 @@ const lovelaceOf = (utxo: UTxO) =>
             counters: [-1, -1, -1],
             networkId: 0,
             references: { wallet: refOut(REF_WALLET), admin: refOut(REF_ADMIN) },
+            // S1's creation rule compares the vault output against the min-ADA
+            // parameter, and the builder would otherwise fill only the ledger
+            // minimum for this shape (1,973,980), which is below it.
+            lovelace: MIN_ADA,
           }),
           { payer: alice },
         ),
