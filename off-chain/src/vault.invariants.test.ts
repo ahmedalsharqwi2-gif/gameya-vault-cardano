@@ -53,7 +53,7 @@ const adminUrl = (process.env.YACI_ADMIN_URL ?? "http://localhost:10000").trim()
 const canRun = enabled && indexerUrl !== "";
 
 const ADA = 1_000_000n;
-const MIN_ADA = 1_500_000n;
+const MIN_ADA = 2_000_000n; // three-member datum: above the ledger floor for the shape
 const INSTALLMENT = 5n * ADA;
 const PERIOD_MS = 10_000;
 
@@ -144,6 +144,7 @@ const lovelaceOf = (utxo: UTxO) =>
         network,
         members,
         threshold: 2,
+        minUtxoLovelace: 2_000_000n,
       });
       await send(launched.built, [alice], provider, aliceAddress, "settings");
       const ref = walletSettingsRefFor(launched.deployment, 0);
