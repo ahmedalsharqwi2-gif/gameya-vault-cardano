@@ -11,6 +11,65 @@
 //
 // Gated on VAULT_E2E=1 AND a live devnet (INDEXER_URL), like the other
 // integration files.
+//
+// ---------------------------------------------------------------------------
+// Attack table: every attack on the money, what must happen instead, and the
+// test that proves it. The on-chain names are `test` blocks in
+// on-chain/validators/*.ak, so `aiken check` runs all of them; the off-chain
+// rows are steps of this file. Nothing here is described without a test that
+// fails when the rule is removed.
+//
+// | Attack                                        | What must happen                                              | Proving test |
+// |-----------------------------------------------|---------------------------------------------------------------|--------------|
+// | Deposit twice in the same round               | Refused: the counter for that member is already at this round  | circle_s2 fail_paying_the_same_round_twice |
+// | Deposit for a round that has not opened       | Refused: round must equal the circle's current round           | circle_s2 fail_paying_in_advance |
+// | Skip a round and deposit into a later one     | Refused: no gap in the counters                                | circle_s2 fail_skipping_a_round |
+// | Move another member's counter                 | Refused: only the depositor's own entry changes                 | circle_s2 fail_when_another_members_counter_moves |
+// | Deposit after the circle's last round         | Refused: the counter cannot pass the final round               | circle_s2 fail_deposit_after_the_last_round |
+// | Pay out before every member has paid          | Refused: all counters must be at the round being paid          | circle_s1 fail_payout_with_a_member_who_has_not_paid |
+// | Move a counter during the payout              | Refused: counters in equal counters out                        | circle_s1 fail_payout_that_moves_a_counter |
+// | Pay out a round that is not the current one   | Refused: state round must equal the redeemer round             | circle_s1 fail_payout_that_skips_a_round |
+// | Pay the wrong member                          | Refused: exactly one output pays order[round]                  | circle_s1 fail_payout_to_the_wrong_member |
+// | Pay one lovelace short of the pot             | Refused: wallet debit must equal installment x member count     | circle_s1 fail_payout_one_lovelace_short |
+// | Hide a short pot behind a change output       | Refused: the debit is measured on the NFT-bearing input        | circle_s1 fail_payout_with_a_change_output_but_a_short_pot |
+// | Route a stray UTxO at the wallet to a member  | Refused: inputs outside the wallet bound what may leave        | circle_s1 fail_payout_that_routes_a_stray_utxo_to_a_member |
+// | Pay out before the window opens               | Refused: validity lower bound is inside the round window       | circle_s1 fail_payout_before_the_window_opens |
+// | Pay out after the window closes               | Refused: upper bound is inside the round window                | circle_s1 fail_payout_after_the_window_closes |
+// | Widen the validity range past one period      | Refused: range width is capped at one period                   | circle_s1 fail_payout_range_wider_than_a_period |
+// | Pay out a round that was aborted              | Refused: status must be Active                                 | circle_s1 fail_payout_after_an_abort |
+// | Take value out of the wallet without paying   | Refused: no output may leave the wallet except the pot          | circle_s1 fail_payout_with_a_native_asset_leaving |
+// | Add a native asset on the way through         | Refused: native assets in equal native assets out               | circle_s2 fail_with_a_native_asset_added |
+// | Close with one member missing                 | Refused: every member must sign                               | circle_s3 fail_close_with_one_member_missing |
+// | Close and pay a non-member                    | Refused: payees are the member set in the datum                | circle_s3 fail_close_pays_a_non_member |
+// | Close without burning the NFT                 | Refused: the wallet token is burned exactly once               | circle_s3 fail_close_without_the_burn |
+// | Close and clip a share to the reserve         | Refused: a share below min-ADA is not payable                  | circle_s3 fail_close_clips_a_share_to_the_reserve |
+// | Close with the surplus sent to one member     | Refused: the surplus cannot go to a member                     | circle_s3 fail_close_sends_the_surplus_to_another_member |
+// | Close the wallet without the admin script     | Refused: Close is an S3 withdrawal                              | wallet fail_close_without_the_admin |
+// | Change the threshold below the datum's        | Refused: the spend needs the configured M signatures           | wallet fail_spend_below_the_threshold |
+// | Spend with the spender script silent          | Refused: the spender must run in the same transaction          | wallet fail_spend_when_the_spender_did_not_run |
+// | Sign a vault spend without every member       | Refused: M-of-N signature check on the vault credential        | circle_s2 fail_without_the_members_signature |
+// | Sign a vault spend as a non-member            | Refused: only key hashes in the member set count               | circle_s2 fail_with_a_non_member_signing |
+// | Publish a vault with another member set       | Refused: order must be exactly the member set                  | circle_s1 fail_publish_with_an_order_that_is_not_the_member_set |
+// | Create a vault below its min-ADA reserve      | Refused: first output must carry the measured minimum          | circle_s1 fail_publish_with_a_first_output_below_min_ada |
+// | Claim twice, or claim while still Active      | Refused: claimed flags and Aborted status are checked          | circle_s1 fail_claim_twice, fail_claim_while_the_circle_is_active |
+// | Claim below min-ADA or the wrong amount       | Refused: entitlement is exact and must clear min-ADA           | circle_s1 fail_claim_below_min_ada, fail_claim_with_the_wrong_amount |
+// | Abort while the round can still be paid       | Refused: abort opens only after the window closes              | circle_s1 fail_abort_before_the_window_closes |
+//
+// The off-chain side of this file proves the same rules end to end on a
+// devnet, where a refusal is a failed build or a failed evaluation and only
+// the legal steps cost a confirmed transaction.
+//
+// Limits worth knowing before you judge the guarantees:
+// - The round window is part of the datum: 1 hour plus a 1 hour grace in the
+//   published instances. A round that nobody pays in time can only be aborted,
+//   never paid late.
+// - A claim pays at most the member's entitlement and needs the share to clear
+//   min-ADA. A share that would fall below it is not payable, which is why
+//   Close refuses rather than clipping.
+// - Nothing here protects a member from losing their own key, and nothing
+//   protects the circle from members who simply stop paying: that is what the
+//   abort and claim path is for.
+// ---------------------------------------------------------------------------
 
 import { existsSync } from "node:fs";
 

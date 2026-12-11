@@ -6,20 +6,35 @@ A gameya is a rotating savings circle familiar in Egypt. A fixed group pays an i
 
 Built for the Cardano DevX Hackathon, 10-13 December 2026, with [cardano-init](https://github.com/input-output-hk/cardano-init) and [ContractsLibrary](https://github.com/input-output-hk/contracts-library).
 
+## Check it in five minutes
+
+Prerequisites: Node.js 22 or newer, `just`, and Aiken. The devnet suite also needs Yaci DevKit, installed with `npm install -g @bloxbean/yaci-devkit@0.12`; without it the devnet stage skips itself, and with `CARDANO_INIT_REQUIRE_DEVNET=1` it fails instead of skipping quietly.
+
+```bash
+git clone https://github.com/ahmedalsharqwi2-gif/gameya-vault-cardano && cd gameya-vault-cardano
+just build                                            # validators, blueprint, off-chain TypeScript
+(cd on-chain && aiken check)                          # 78 checks, 0 errors, 4 warnings
+CARDANO_INIT_REQUIRE_DEVNET=1 VAULT_E2E=1 just test    # unit, frontend and live-devnet suites
+```
+
+`aiken check` is also where the attack table lives: it is the header of `off-chain/src/vault.invariants.test.ts`, and every row names a test that runs in that same command.
+
+Verified from a fresh clone on a clean runner by [CI run 48674213269](https://github.com/ahmedalsharqwi2-gif/gameya-vault-cardano/actions/runs/48674213269) on `2d0b352`: `just build` and `just test` with the devnet required, 70 Aiken checks, 14 off-chain tests and 21 confirmed devnet transactions. From a fresh clone on a laptop, `just build` was verified here (0 errors); the full `just test` was verified on CI, not on that laptop.
+
 ## Status
 
 Honest state of the repository, kept current. Last updated 11 December 2026.
 
 ### Built and tested, on-chain
 
-Four validators, 63 of our own tests. `aiken check` reports **70 checks, 0 errors, 4 warnings** (the other 7 are the cardano-init scaffold's own tests). Those are unit tests against a mocked transaction; the devnet suite below is what proves the same rules on a chain.
+Four validators, 71 of our own tests. `aiken check` reports **78 checks, 0 errors, 4 warnings** (the other 7 are the cardano-init scaffold's own tests). The four are dead names: an unused `Lovelace` import and an unused `wallet_input_datum` import, an unused `pairs` import, and one discarded binding. They are left in place on purpose, because removing them changes the compiled artifacts and the deployed instances were built from the current ones. Those are unit tests against a mocked transaction; the devnet suite below is what proves the same rules on a chain.
 
 | validator | what it enforces | tests |
 | --- | --- | --- |
 | `smart_wallet` | one script serving as both the wallet's spending validator and its NFT policy; dispatches to the library's own spend, deposit, close and mint checks, so a spend needs the M-of-N floor from the settings UTxO and every delegated spender invoked, a deposit only adds value, and a close needs the admin and the burn | 8 |
-| `circle_s1` | the circle state machine: a payout only inside the round's window, only when every member has paid up to that round, exactly the pot to `order[r]`, nothing else leaving, counters untouched; abort only after the window closes unpaid; a claim only while aborted, once per member, exactly the entitlement | 29 |
+| `circle_s1` | the circle state machine: a payout only inside the round's window, only when every member has paid up to that round, exactly the pot to `order[r]`, nothing else leaving, counters untouched; abort only after the window closes unpaid; a claim only while aborted, once per member, exactly the entitlement | 33 |
 | `circle_s2` | the depositor: one exact instalment in lovelace, the depositor's own signature, `round == counter + 1` (no skipping, no paying twice), `round <=` the circle's current round (no paying in advance), and only the depositor's own counter moving | 13 |
-| `circle_s3` | the admin: every member signs on every invocation before any datum is read, the member list comes from the parameter and never from a datum, the NFT must be burned, and the Close sweep of spec 18.2/25.2 with the wallet's min-ADA reserved off the top into `order[0]` | 13 |
+| `circle_s3` | the admin: every member signs on every invocation before any datum is read, the member list comes from the parameter and never from a datum, the NFT must be burned, and the Close sweep of spec 18.2/25.2 with the wallet's min-ADA reserved off the top into `order[0]` | 17 |
 
 The state layout follows the frozen spec's v5.2+ split: the circle state is S1's own entry in the wallet datum's `spenders` map, the per-member counters are the single depositor entry (S2), and S1 reads the counters from the wallet **input** datum (spec 16.1, 24.6).
 
@@ -29,7 +44,7 @@ The state layout follows the frozen spec's v5.2+ split: the circle state is S1's
 
 The devnet step starts a throwaway Yaci devnet and runs two things against it: `devnet/integration.test.mjs`, which checks that the Blockfrost-compatible indexer serves a latest block and that the blueprint parses, and then the off-chain suite with `VAULT_E2E=1` against that node. That suite is twelve unit tests plus two devnet tests: the circle from launch to payout, then a second and a third vault carrying the abort, the claim and the deposit that must be refused, and a Settings instance whose threshold can only be changed when every member signs. A green run means those transactions were accepted by a node, not that a script was type-checked.
 
-The repository preserves the original commit dates, including commits from the earlier working repository. The verified [baseline run on `1ec3b46`](https://github.com/ahmedalsharqwi2-gif/gameya-vault-cardano/actions/runs/48670313111) logged 70 Aiken checks, 0 errors, 4 warnings, and 14 off-chain tests across 5 files with the required devnet running. Its log includes 20 confirmed devnet transactions. The current suite adds a Close step after the abort and claim checks.
+The repository preserves the original commit dates, including commits from the earlier working repository. The verified [baseline run on `1ec3b46`](https://github.com/ahmedalsharqwi2-gif/gameya-vault-cardano/actions/runs/48670313111) logged 70 Aiken checks, 0 errors, 4 warnings, and 14 off-chain tests across 5 files with the required devnet running. Its log includes 20 confirmed devnet transactions. The current suite adds a Close step after the abort and claim checks, the state-machine invariants, and the creation rule that refuses a vault below its measured minimum; it reports 78 Aiken checks and four warnings, and the run for the frozen commit is linked under "Check it in five minutes" above.
 
 ### What is built, and what is not
 
@@ -87,7 +102,21 @@ Chain evidence: Koios Preprod [transaction info](https://preprod.koios.rest/api/
 
 ## Limits and threat model
 
-[THREAT-MODEL.md](THREAT-MODEL.md) lists each attack a vault faces, the rule that refuses it and the test that proves the refusal, followed by the limits this design accepts: no pause, no key recovery, no expulsion, a per-deployment minimum-ADA parameter, and no third-party audit.
+The attack table lives inside the test suite, at the top of `off-chain/src/vault.invariants.test.ts`: one row per attack on the money, what must happen instead, and the `aiken check` test that proves it. It covers the counters, the payout payee and amount, a duplicate deposit, Close without authorization, a threshold change and native assets. Every row names a test that fails if the rule is removed, and `aiken check` runs all of them in one command. Refusals are cheap: the build or the evaluation fails, so nothing reaches the chain, and only the legal steps cost a confirmed transaction.
+
+Who can do what:
+
+| Actor | Holds | Can |
+| --- | --- | --- |
+| Member | one signing key per member | sign deposits, payouts, aborts, claims and Close |
+| Payer | any wallet | pay the fee of any transaction, and so trigger any action the rules allow |
+| Outsider | nothing | build transactions that must be refused |
+
+The circle has no administrator, no owner key and no upgrade path. The Settings UTxO the wallet reads carries the M-of-N threshold, and this deployment authorizes that UTxO with S3, so raising the threshold needs every member.
+
+One attack is not prevented and is worth naming: anyone can let a round's window lapse and abort, and the members then claim their contributions back instead of the scheduled payout arriving. It is a deliberate trade, because an abort moves no value, and the alternative needs a human to judge fairness.
+
+The limits this design accepts: no pause, no key recovery, no expulsion, a per-deployment minimum-ADA parameter, no third-party audit, a round window that lives in the datum so a late round can only be aborted, and a member address that creation does not check for script-address types.
 
 ## Implementation notes
 
