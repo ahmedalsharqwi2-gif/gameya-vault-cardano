@@ -98,6 +98,35 @@ GAMEYA asset name (hex): `47414d455941`. Settings asset name (hex): `73657474696
 
 **Settings timing, earlier deployment.** A separate first Preprod run kept threshold 1 after a change and used a 2,000,000-lovelace parameter. That run proved the S3-authorized Settings propose/apply path. Its 180-second proposal validity window opened at 16:19:01 UTC on 10 December; the 180-second delay made apply eligible at 16:25:01. Apply `c1f131ea15cfb10ccdfa8038be29c2a3ee7a099760a2c9b7fcbace668faf6653` landed at 16:26:18 (block 5,513,276), 77 seconds after eligibility with a conservative wait. Neither newer 2-of-2 instance was lowered.
 
+### Two later vaults on the same commit (11 December 2026)
+
+A circle has one round per member: S2 refuses a deposit whose round is not below the member count. The two-member demonstration vault above therefore has exactly two rounds, and its round 1 window closed unpaid, which is why it stops after round 0. To show a rotation that keeps paying, two more vaults were deployed on the same commit with a short round, so several rounds fit inside their windows.
+
+**Two members, two payouts.** Round 10 minutes, grace 10 minutes.
+
+| | |
+| --- | --- |
+| Vault address | `addr_test1wpgx3gcss84kqs2nr99l0x75r4gvqpu0az8zrjn57dqdepq4fn9t8` |
+| Wallet script and GAMEYA NFT policy | `5068a31081eb604153194bf79bd41d50c0078fe88e21ca74f340dc84` |
+| S1 / S2 / S3 | `ee9315ba81a4697807eda79eb32561c3f1b07abaf444cd8f6eb9dfe5` / `f71cfcafe46763b5322cd69d919ddfcc6946df1a857b0ad94281bd44` / `5e755da65034949062e2ac9bda03fb92df2854926e64441cdfe25955` |
+| Create | `3be5810deeb45f347b80d60142c8cf37f1000f293ec8d2fcc1d1e6420d752130`, 1,827,440 lovelace |
+| Round 0 | deposits `3558e2af8d6f98aea008e5ad2ab185704125b222588a1b0fc023f5876646d259`, `6c093ff661926513248080b4890cc355d744539e5f558688bd23a9bec7b61a6e`; payout to member 0 `f3cc81988591c7a64e27b8d363880a076ba33af4925a256967b32410edfa5882`, 10 tADA |
+| Round 1 | deposits `3296c198c66355755c48e01b314a32130b00c4a2f9db16be680a0ba2d86c5732`, `67b8051b01aa1cd399fd6459640b55df9023879dad5187ca358a4281616013e4`; payout to member 1 `0b1db632edff0a82e93cadfb0f66fbd6889e9909476a8fe9bfc5cfbf18d4e0cb`, 10 tADA, block 5,515,720 |
+
+**Three members, three payouts.** Round 15 minutes, grace 15 minutes. Each member took the pot once.
+
+| | |
+| --- | --- |
+| Vault address | `addr_test1wr9kzhec2exuh2dqp4cwakzp4fdcn7976vcj44h8q2dm57cwg8wnf` |
+| Wallet script and GAMEYA NFT policy | `cb615f38564dcba9a00d70eed841aa5b89f8bed3312ad6e7029bba7b` |
+| S1 / S2 / S3 | `9c58dc85b282534c67623bfa086d83d528e33f7cb3406e5ef6b0d825` / `7717222fcbd30e116b157a657ee1c9287a7fbee12f9abdaeb5774156` / `3e9d1fe461a57ee3b977cacd07aacec6430d213832fb849aec612338` |
+| Create | `5028a9055d25cf6a30254bc14481e2be227765f41337a047a6f81976affc458c`, 1,973,980 lovelace |
+| Round 0 | deposits `1200517e8b6ee6ecd5aada17845afabf01eae28ea3cedb91ad052a25de2b874a`, `2562fa826cb807ce254891bedfff85d5a2c286f616190e092e802ad81b9857bc`, `fd8ff02ce3449ee4a6698afde3c0267048e7e8c4c5699676d49bc355acb87071`; payout to member 0 `20229284def1a4bceafa60138d3f05dc232d2c5a2205b89218c55a889c0df458`, 15 tADA, block 5,515,784 |
+| Round 1 | deposits `7e09a271e55b04a842d032c50470dda6f340f70f2b8c42c781a20ac5bea8147f`, `458bb37808d3a79c18cf0a76b20344a64e206954478ed94ae68b9abbd7de9e7d`, `8e0107488680de2ece661a7691ef77c044a402501321c44774b6718806ea0030`; payout to member 1 `ca98a77805584404a0b14c481c31acab739a22d16939e917762d703e6db7500a`, 15 tADA, block 5,515,817 |
+| Round 2 | deposits `0f8b789a8a42386b2dd33021252553740effe96e271d6f4c781bd62ac78f46c7`, `492296163b35e9e39e537bdef3ba34e703bb5ab5ac16093f9d33f291b71d8ea9`, `a15c7149d8a5c4849c514f357d7504b6dbed42f98675bf204a45ff10af0d01f3`; payout to member 2 `1dfbc8da2b6c718f29846bff20a0b631e896d6ebe9dbfa6a527fac3b0d5e358b`, 15 tADA, block 5,515,863 |
+
+In both, every deposit and every payout landed inside its round's window, each payout left the vault holding exactly its own min-ADA reserve, and the datum's round advanced past the last round when the rotation finished. No single vault has yet shown both a full rotation and the abort, claim and Close exit: those live on the recovery vault above.
+
 Chain evidence: Koios Preprod [transaction info](https://preprod.koios.rest/api/v1/tx_info), [transaction CBOR](https://preprod.koios.rest/api/v1/tx_cbor), and [epoch parameters](https://preprod.koios.rest/api/v1/epoch_params).
 
 ## Limits and threat model
