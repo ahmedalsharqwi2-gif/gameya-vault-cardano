@@ -98,11 +98,25 @@ GAMEYA asset name (hex): `47414d455941`. Settings asset name (hex): `73657474696
 
 **Settings timing, earlier deployment.** A separate first Preprod run kept threshold 1 after a change and used a 2,000,000-lovelace parameter. That run proved the S3-authorized Settings propose/apply path. Its 180-second proposal validity window opened at 16:19:01 UTC on 10 December; the 180-second delay made apply eligible at 16:25:01. Apply `c1f131ea15cfb10ccdfa8038be29c2a3ee7a099760a2c9b7fcbace668faf6653` landed at 16:26:18 (block 5,513,276), 77 seconds after eligibility with a conservative wait. Neither newer 2-of-2 instance was lowered.
 
-### Two later vaults on the same commit (11 December 2026)
+### Two more vaults on the same commit (11 December 2026)
 
 A circle has one round per member: S2 refuses a deposit whose round is not below the member count. The two-member demonstration vault above therefore has exactly two rounds, and its round 1 window closed unpaid, which is why it stops after round 0. To show a rotation that keeps paying, two more vaults were deployed on the same commit with a short round, so several rounds fit inside their windows.
 
-**Two members, two payouts.** Round 10 minutes, grace 10 minutes.
+**The rotation, in one line.** Nine deposits across three rounds, three payouts inside their windows, 15 tADA each, one per member: `20229284def1a4bceafa60138d3f05dc232d2c5a2205b89218c55a889c0df458` paid member 0 in block 5,515,784, `ca98a77805584404a0b14c481c31acab739a22d16939e917762d703e6db7500a` paid member 1 in block 5,515,817, and `1dfbc8da2b6c718f29846bff20a0b631e896d6ebe9dbfa6a527fac3b0d5e358b` paid member 2 in block 5,515,863.
+
+**Value preservation, from the transactions themselves.** After every payout the vault holds exactly 1,973,980 lovelace, its own min-ADA reserve, and the fee never comes out of the vault. In each of the three payouts the vault input is 16,973,980 and the vault output is 1,973,980, a debit of exactly the 15,000,000 pot, and the fee is the payer's input minus the payer's outputs. Round 2, transaction `1dfbc8da...`: the payer's input is 9,301,146,057, its change output is 9,300,321,247, and the difference is 824,810, which is the fee the transaction records. Rounds 0 and 1 have the same shape, at 825,754 and 824,580. So the payer pays the fee, the member receives exactly the pot, and the vault's balance is untouched.
+
+**What this is, and what it is not.** It is a value-preservation check for this rotation on one vault: every deposit and every payout landed inside its round's window, each payout left the vault at its reserve, and the datum's round advanced past the last round when the rotation finished. It is not a proof that every path works. It does not show the abort, claim or Close path, and it says nothing about a vault whose round window lapses.
+
+The three sets of evidence in this README are separate, and none of them borrows the others' credit:
+
+| Evidence | What it shows | Where |
+| --- | --- | --- |
+| Rotation on one vault | nine deposits over three rounds and three payouts to three different members, inside their windows, with the vault's value preserved | this section |
+| Refusal tests | 52 on-chain `test fail_*` cases, one per invalid state, run by `aiken check` together with the attack table at the top of `off-chain/src/vault.invariants.test.ts` | `on-chain/validators/` |
+| Abort, claim and Close | the exit path, on the separate recovery vault, not on either rotation vault | the recovery table above |
+
+Two members, two payouts. Round 10 minutes, grace 10 minutes.
 
 | | |
 | --- | --- |
@@ -113,7 +127,7 @@ A circle has one round per member: S2 refuses a deposit whose round is not below
 | Round 0 | deposits `3558e2af8d6f98aea008e5ad2ab185704125b222588a1b0fc023f5876646d259`, `6c093ff661926513248080b4890cc355d744539e5f558688bd23a9bec7b61a6e`; payout to member 0 `f3cc81988591c7a64e27b8d363880a076ba33af4925a256967b32410edfa5882`, 10 tADA |
 | Round 1 | deposits `3296c198c66355755c48e01b314a32130b00c4a2f9db16be680a0ba2d86c5732`, `67b8051b01aa1cd399fd6459640b55df9023879dad5187ca358a4281616013e4`; payout to member 1 `0b1db632edff0a82e93cadfb0f66fbd6889e9909476a8fe9bfc5cfbf18d4e0cb`, 10 tADA, block 5,515,720 |
 
-**Three members, three payouts.** Round 15 minutes, grace 15 minutes. Each member took the pot once.
+Three members, three payouts. Round 15 minutes, grace 15 minutes. Each member took the pot once.
 
 | | |
 | --- | --- |
@@ -124,8 +138,6 @@ A circle has one round per member: S2 refuses a deposit whose round is not below
 | Round 0 | deposits `1200517e8b6ee6ecd5aada17845afabf01eae28ea3cedb91ad052a25de2b874a`, `2562fa826cb807ce254891bedfff85d5a2c286f616190e092e802ad81b9857bc`, `fd8ff02ce3449ee4a6698afde3c0267048e7e8c4c5699676d49bc355acb87071`; payout to member 0 `20229284def1a4bceafa60138d3f05dc232d2c5a2205b89218c55a889c0df458`, 15 tADA, block 5,515,784 |
 | Round 1 | deposits `7e09a271e55b04a842d032c50470dda6f340f70f2b8c42c781a20ac5bea8147f`, `458bb37808d3a79c18cf0a76b20344a64e206954478ed94ae68b9abbd7de9e7d`, `8e0107488680de2ece661a7691ef77c044a402501321c44774b6718806ea0030`; payout to member 1 `ca98a77805584404a0b14c481c31acab739a22d16939e917762d703e6db7500a`, 15 tADA, block 5,515,817 |
 | Round 2 | deposits `0f8b789a8a42386b2dd33021252553740effe96e271d6f4c781bd62ac78f46c7`, `492296163b35e9e39e537bdef3ba34e703bb5ab5ac16093f9d33f291b71d8ea9`, `a15c7149d8a5c4849c514f357d7504b6dbed42f98675bf204a45ff10af0d01f3`; payout to member 2 `1dfbc8da2b6c718f29846bff20a0b631e896d6ebe9dbfa6a527fac3b0d5e358b`, 15 tADA, block 5,515,863 |
-
-In both, every deposit and every payout landed inside its round's window, each payout left the vault holding exactly its own min-ADA reserve, and the datum's round advanced past the last round when the rotation finished. No single vault has yet shown both a full rotation and the abort, claim and Close exit: those live on the recovery vault above.
 
 Chain evidence: Koios Preprod [transaction info](https://preprod.koios.rest/api/v1/tx_info), [transaction CBOR](https://preprod.koios.rest/api/v1/tx_cbor), and [epoch parameters](https://preprod.koios.rest/api/v1/epoch_params).
 
