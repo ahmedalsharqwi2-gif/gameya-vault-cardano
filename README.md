@@ -19,7 +19,7 @@ CARDANO_INIT_REQUIRE_DEVNET=1 VAULT_E2E=1 just test    # unit, frontend and live
 
 `aiken check` is where the refusals live: 45 of the 70 checks are `test fail_*` cases, one per invalid state, listed in the attack table under [Limits and threat model](#limits-and-threat-model).
 
-Verified from a fresh clone on a clean runner by [CI run 48743312891](https://github.com/ahmedalsharqwi2-gif/gameya-vault-cardano/actions/runs/48743312891) on `996873a`, the tree this README ships with: `just build` and `just test` with the devnet required rather than skipped, 70 Aiken checks, 14 off-chain tests and 21 confirmed devnet transactions. From a fresh clone on a laptop, `just build` was verified here (0 errors); the full `just test` was verified on CI, not on that laptop. Every piece of on-chain evidence below was produced from this commit's blueprint.
+Verified from a fresh clone on a clean runner by [CI run 48770797391](https://github.com/ahmedalsharqwi2-gif/gameya-vault-cardano/actions/runs/48770797391) on `6e88941772d5abe64bc5d8286c49e409ed343a15`, whose tree is this README's tree apart from this citation line: `just build` and `just test` with the devnet required rather than skipped, 70 Aiken checks, 14 off-chain tests and 21 confirmed devnet transactions. From a fresh clone on a laptop, `just build` was verified here (0 errors); the full `just test` was verified on CI, not on that laptop. Every piece of on-chain evidence below was produced from this commit's blueprint.
 
 ## Status
 
