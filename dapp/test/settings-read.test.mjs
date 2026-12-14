@@ -11,6 +11,9 @@ import assert from "node:assert/strict";
 import { readSettingsDatum, settingsReference } from "../api/state.js";
 
 const TOKEN = "73657474696e6773";
+// Each circle reads its own Settings policy; these are the two the fixtures use.
+const POLICY = "0433c5c6c1810d6d84c402aed43a3c287dd509e71af78c7435f0906b";
+const OTHER_POLICY = "0a0fc618b5160658a0b3c632fd89e0c2b0000b08d13e1c795c1d7804";
 const key = (n) => n.repeat(56).slice(0, 56);
 
 const datum = (members, threshold) => ({
@@ -58,6 +61,7 @@ test("a datum that is not a wallet config is refused", () => {
 test("the reference must be one the circle named, carrying the settings token", () => {
   const vault = {
     address: "addr_test1vault",
+    settingsPolicy: POLICY,
     steps: [
       { kind: "payout", hash: "payout1" },
       { kind: "deposit", hash: "deposit1" },
@@ -74,7 +78,7 @@ test("the reference must be one the circle named, carrying the settings token", 
             tx_hash: "settings",
             tx_index: 0,
             payment_addr: { bech32: "addr_test1settings" },
-            asset_list: [{ policy_id: "be1c54a2", asset_name: TOKEN, quantity: "1" }],
+            asset_list: [{ policy_id: POLICY, asset_name: TOKEN, quantity: "1" }],
           },
         ],
       },
@@ -87,9 +91,86 @@ test("the reference must be one the circle named, carrying the settings token", 
 });
 
 test("no settings reference at all is null", () => {
-  const vault = { address: "addr_test1vault", steps: [{ kind: "payout", hash: "payout1" }] };
+  const vault = {
+    address: "addr_test1vault",
+    settingsPolicy: POLICY,
+    steps: [{ kind: "payout", hash: "payout1" }],
+  };
   const probeTxs = new Map([
     ["payout1", { reference_inputs: [{ tx_hash: "other", tx_index: 0, payment_addr: { bech32: "addr_test1other" }, asset_list: [] }] }],
+  ]);
+  assert.equal(settingsReference(vault, probeTxs), null);
+});
+
+test("the same asset name under another policy is not this vault's settings token", () => {
+  const vault = {
+    address: "addr_test1vault",
+    settingsPolicy: POLICY,
+    steps: [{ kind: "payout", hash: "payout1" }],
+  };
+  const probeTxs = new Map([
+    [
+      "payout1",
+      {
+        reference_inputs: [
+          {
+            tx_hash: "copycat",
+            tx_index: 0,
+            payment_addr: { bech32: "addr_test1copycat" },
+            asset_list: [{ policy_id: OTHER_POLICY, asset_name: TOKEN, quantity: "1" }],
+          },
+        ],
+      },
+    ],
+  ]);
+  assert.equal(settingsReference(vault, probeTxs), null);
+});
+
+test("two circles with different Settings policies each read their own", () => {
+  const tx = (policy) => ({
+    reference_inputs: [
+      {
+        tx_hash: "settings",
+        tx_index: 0,
+        payment_addr: { bech32: `addr_test1settings-${policy.slice(0, 6)}` },
+        asset_list: [{ policy_id: policy, asset_name: TOKEN, quantity: "1" }],
+      },
+    ],
+  });
+  const probeTxs = new Map([
+    ["rotation-payout", tx(POLICY)],
+    ["recovery-claim", tx(OTHER_POLICY)],
+  ]);
+  const rotation = {
+    address: "addr_test1rotation",
+    settingsPolicy: POLICY,
+    steps: [{ kind: "payout", hash: "rotation-payout" }],
+  };
+  const recovery = {
+    address: "addr_test1recovery",
+    settingsPolicy: OTHER_POLICY,
+    steps: [{ kind: "claim", hash: "recovery-claim" }],
+  };
+  assert.equal(settingsReference(rotation, probeTxs)?.utxo, "settings#0");
+  assert.equal(settingsReference(recovery, probeTxs)?.utxo, "settings#0");
+});
+
+test("a vault with no Settings policy accepts nothing", () => {
+  const vault = { address: "addr_test1vault", steps: [{ kind: "payout", hash: "payout1" }] };
+  const probeTxs = new Map([
+    [
+      "payout1",
+      {
+        reference_inputs: [
+          {
+            tx_hash: "settings",
+            tx_index: 0,
+            payment_addr: { bech32: "addr_test1settings" },
+            asset_list: [{ policy_id: POLICY, asset_name: TOKEN, quantity: "1" }],
+          },
+        ],
+      },
+    ],
   ]);
   assert.equal(settingsReference(vault, probeTxs), null);
 });

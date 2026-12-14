@@ -11,7 +11,6 @@
 const KOIOS = "https://preprod.koios.rest/api/v1";
 const GAMEYA = "47414d455941";
 const SETTINGS_TOKEN = "73657474696e6773";
-const LIVE_SETTINGS_POLICY = "be1c54a23b972e3eb7cb4693324c0d0aa8fe11e474b40e2d8eb95789";
 
 const VAULTS = [
   {
@@ -20,6 +19,7 @@ const VAULTS = [
     subtitle: "The rotation finished: every member took the pot once.",
     address: "addr_test1wr9kzhec2exuh2dqp4cwakzp4fdcn7976vcj44h8q2dm57cwg8wnf",
     policy: "cb615f38564dcba9a00d70eed841aa5b89f8bed3312ad6e7029bba7b",
+    settingsPolicy: "0433c5c6c1810d6d84c402aed43a3c287dd509e71af78c7435f0906b",
     s1: "9c58dc85b282534c67623bfa086d83d528e33f7cb3406e5ef6b0d825",
     s2: "7717222fcbd30e116b157a657ee1c9287a7fbee12f9abdaeb5774156",
     s3: "3e9d1fe461a57ee3b977cacd07aacec6430d213832fb849aec612338",
@@ -49,6 +49,7 @@ const VAULTS = [
     subtitle: "The round-1 window closed unpaid, so this circle can only be aborted.",
     address: "addr_test1wr0mskww9jm36emfzxq5qzaytt8lfwesjq3c34yzpge556cm39mga",
     policy: "dfb859ce2cb71d67691181400ba45acff4bb30902388d4820a334a6b",
+    settingsPolicy: "be1c54a23b972e3eb7cb4693324c0d0aa8fe11e474b40e2d8eb95789",
     s1: "176271902a155281107ddcfdbe07b679ddef1e88ebf64247dd3b5051",
     s2: "27f36d186adf5cf87f70f232aacdc84d2a11082f24f9b7dd7b568fa1",
     s3: "a3d56b85192bed937e6321f0d97a6a911cbf6bbad82810f92fdcc344",
@@ -70,6 +71,7 @@ const VAULTS = [
     subtitle: "The exit path on chain: abort, individual claim, Close and burn.",
     address: "addr_test1wpx8z2enumwxy84q8rd9af8jenxfcaefkq3hppnj38387kskrvg7u",
     policy: "4c712b33e6dc621ea038da5ea4f2cccc9c7729b02370867289e27f5a",
+    settingsPolicy: "0a0fc618b5160658a0b3c632fd89e0c2b0000b08d13e1c795c1d7804",
     s1: "18c8ebec7ca9c4e5110c98140e72bd0e60de3d4430adb49215ab7030",
     s2: "d706e86992caa9d6b880cec01bd4f0cb2ab2a96b9b9e0666b916c366",
     s3: "a3d56b85192bed937e6321f0d97a6a911cbf6bbad82810f92fdcc344",
@@ -174,8 +176,13 @@ const SETTINGS_ASSET_NAME = "73657474696e6773";
  * The Settings UTxO a circle reads, identified the only way that is not a guess:
  * the reference input its own payout, abort or claim names, whose tx hash and
  * output index are then matched exactly. A reference input that is not the
- * vault and does not carry a `settings` token is not a Settings instance, so it
- * is skipped rather than used.
+ * vault, or that does not carry the `settings` token minted by that vault's own
+ * Settings policy, is not a Settings instance, so it is skipped rather than
+ * used. The policy id is part of the match, and it is per vault: each circle was
+ * set up against its own Settings policy (rotation3 `0433c5c6`, live2
+ * `be1c54a2`, recovery `0a0fc618`), so one global policy would make a healthy
+ * circle read as unavailable. The name alone proves nothing either: anyone can
+ * mint a token called `settings` under a policy of their own.
  */
 export function settingsReference(vault, probeTxs) {
   for (const hash of vault.steps
@@ -186,7 +193,10 @@ export function settingsReference(vault, probeTxs) {
       const address = ref.payment_addr?.bech32;
       if (!address || address === vault.address) continue;
       const carriesSettings = (ref.asset_list ?? []).some(
-        (a) => a.asset_name === SETTINGS_ASSET_NAME && a.quantity === "1",
+        (a) =>
+          a.policy_id === vault.settingsPolicy &&
+          a.asset_name === SETTINGS_ASSET_NAME &&
+          a.quantity === "1",
       );
       if (!carriesSettings) continue;
       return { address, utxo: `${ref.tx_hash}#${ref.tx_index}` };
