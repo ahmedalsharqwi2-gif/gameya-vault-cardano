@@ -141,6 +141,16 @@ Three members, three payouts. Round 15 minutes, grace 15 minutes. Each member to
 | Round 1 | deposits `7e09a271e55b04a842d032c50470dda6f340f70f2b8c42c781a20ac5bea8147f`, `458bb37808d3a79c18cf0a76b20344a64e206954478ed94ae68b9abbd7de9e7d`, `8e0107488680de2ece661a7691ef77c044a402501321c44774b6718806ea0030`; payout to member 1 `ca98a77805584404a0b14c481c31acab739a22d16939e917762d703e6db7500a`, 15 tADA, block 5,515,817 |
 | Round 2 | deposits `0f8b789a8a42386b2dd33021252553740effe96e271d6f4c781bd62ac78f46c7`, `492296163b35e9e39e537bdef3ba34e703bb5ab5ac16093f9d33f291b71d8ea9`, `a15c7149d8a5c4849c514f357d7504b6dbed42f98675bf204a45ff10af0d01f3`; payout to member 2 `1dfbc8da2b6c718f29846bff20a0b631e896d6ebe9dbfa6a527fac3b0d5e358b`, 15 tADA, block 5,515,863 |
 
+**The M-of-N floor each circle actually runs.** Read from each circle's Settings UTxO, the one its own payouts name as a reference input, not from an assumption:
+
+| Circle | Settings UTxO | Members | Threshold |
+| --- | --- | ---: | --- |
+| Live demonstration (two members) | `b323b1d962194d09608ea2b32d14ef445e88a2146188f489769dbafb4f651519#0` | 2 | **2 of 2** |
+| Recovery (two members) | `7735dbf2acf61ef5220ba23891f80e90f07c535f3522d7350df86b0f333659aa#0` | 2 | **2 of 2** |
+| Rotation (three members) | `168f3b1404b1eb3e26632291c2d803fbde0352d03f3f4d94e92539f752585c04#0` | 3 | **1 of 3** |
+
+The three-member rotation instance was launched at **1 of 3**, not 2 of 3. That is what the chain records. This repository does not record why that instance was created with a floor of one, and it is not presented here as a design decision. What it means concretely: on the rotation circle a single member's signature is enough to pay out a fully funded round, while both two-member circles need two. Read the safety story above against these figures, not against an assumption about them.
+
 Chain evidence: Koios Preprod [transaction info](https://preprod.koios.rest/api/v1/tx_info), [transaction CBOR](https://preprod.koios.rest/api/v1/tx_cbor), and [epoch parameters](https://preprod.koios.rest/api/v1/epoch_params).
 
 ## Limits and threat model

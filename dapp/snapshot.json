@@ -1,11 +1,11 @@
 {
   "network": "Cardano Preprod",
   "networkId": 0,
-  "observedAt": "2026-12-14T02:34:28.106Z",
+  "observedAt": "2026-12-14T02:36:40.393Z",
   "tip": {
-    "block": 5526638,
-    "time": 1797215634,
-    "slot": 141532434
+    "block": 5526646,
+    "time": 1797215776,
+    "slot": 141532576
   },
   "vaults": [
     {

@@ -55,3 +55,9 @@ been sent to the chain.
 - **A video of a real interaction** (a wallet signing, the transaction landing,
   the page updating). It needs one signed transaction, which needs funding the
   address does not have. It is the last piece of evidence the demo is missing.
+
+## Design versus what is deployed
+
+The repository describes the two-member demonstration and recovery circles as **2 of 2**, and the chain agrees for both. The three-member rotation circle runs **1 of 3** (Settings UTxO `168f3b14...#0`): one signature is enough to pay out a fully funded round there. The repository does not record why that instance was created with a floor of one, so this note does not claim it was intended. The README now lists the three figures as read from the chain, per circle.
+
+The threshold a *new* circle gets is chosen at its Settings launch. The runner in this directory launches **2 of 3**, which is the design this work assumes.

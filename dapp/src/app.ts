@@ -86,8 +86,9 @@ function renderState() {
   left.appendChild(el("h2", "stateTitle", v.title));
   left.appendChild(el("p", "muted", v.subtitle));
   head.appendChild(left);
-  const status = v.state?.status ?? (v.closed ? "Closed" : "Unknown");
-  head.appendChild(el("span", `status ${status.toLowerCase()}`, status));
+  const badge = tabStatus(v);
+  const badgeClass = badge.includes("lapsed") ? "aborted" : badge.startsWith("Active") ? "active" : badge.toLowerCase();
+  head.appendChild(el("span", `status ${badgeClass}`, badge));
   card.appendChild(head);
 
   if (!v.state) {
