@@ -117,7 +117,7 @@ async function txInfo(hashes, apiKey, withInputs = false) {
     const chunk = hashes.slice(i, i + 6);
     const rows = await query(
       "tx_info",
-      { _tx_hashes: chunk, _inputs: withInputs, _metadata: false, _scripts: false },
+      { _tx_hashes: chunk, _inputs: withInputs, _metadata: false, _scripts: false, _assets: withInputs },
       apiKey,
     );
     for (const row of rows) out.set(row.tx_hash, row);
@@ -168,7 +168,16 @@ function decodeCircle(datum, s1, s2) {
  * the answer: the reference input that is not the vault itself and that has an
  * inline datum is the Settings instance.
  */
-function settingsReference(vault, probeTxs) {
+const SETTINGS_ASSET_NAME = "73657474696e6773";
+
+/**
+ * The Settings UTxO a circle reads, identified the only way that is not a guess:
+ * the reference input its own payout, abort or claim names, whose tx hash and
+ * output index are then matched exactly. A reference input that is not the
+ * vault and does not carry a `settings` token is not a Settings instance, so it
+ * is skipped rather than used.
+ */
+export function settingsReference(vault, probeTxs) {
   for (const hash of vault.steps
     .filter((x) => ["payout", "claim", "abort"].includes(x.kind))
     .map((x) => x.hash)) {
@@ -176,21 +185,34 @@ function settingsReference(vault, probeTxs) {
     for (const ref of tx?.reference_inputs ?? []) {
       const address = ref.payment_addr?.bech32;
       if (!address || address === vault.address) continue;
+      const carriesSettings = (ref.asset_list ?? []).some(
+        (a) => a.asset_name === SETTINGS_ASSET_NAME && a.quantity === "1",
+      );
+      if (!carriesSettings) continue;
       return { address, utxo: `${ref.tx_hash}#${ref.tx_index}` };
     }
   }
   return null;
 }
 
-/** `WalletConfig { members, threshold }` as the Settings UTxO carries it. */
-function readSettingsDatum(addressRow, fallbackUtxo) {
-  const [utxo] = addressRow?.utxo_set ?? [];
+/**
+ * `WalletConfig { members, threshold }`, read from the one UTxO the circle named.
+ * Anything that does not match that out reference, or whose datum is not shaped
+ * like a wallet config, is refused: the page shows `unavailable` rather than a
+ * number it cannot tie to the chain.
+ */
+export function readSettingsDatum(addressRow, wanted) {
+  const utxos = addressRow?.utxo_set ?? [];
+  const utxo = utxos.find((u) => `${u.tx_hash}#${u.tx_index}` === wanted);
   if (!utxo) return null;
   const current = utxo.inline_datum?.value?.fields?.[0]?.fields;
-  const threshold = current?.[1]?.int;
-  const members = current?.[0]?.list?.map((x) => x.bytes);
-  if (!int(threshold) || !Array.isArray(members) || threshold < 1) return null;
-  return { threshold, members, utxo: `${utxo.tx_hash}#${utxo.tx_index}` };
+  if (!Array.isArray(current) || current.length < 2) return null;
+  const members = current[0]?.list?.map((x) => x.bytes);
+  const threshold = current[1]?.int;
+  if (!Array.isArray(members) || members.length === 0) return null;
+  if (!members.every((k) => hex(k) && k.length === 56)) return null;
+  if (!int(threshold) || threshold < 1 || threshold > members.length) return null;
+  return { threshold, members, utxo: wanted };
 }
 
 function buildTimeline(vault, details, history, members) {
@@ -323,7 +345,7 @@ export default async function handler(req, res) {
       const timeline = buildTimeline(vault, details, history, members);
       const settingsRef = settingsRefs[index];
       const settingsRow = settingsRef ? settingsRows.find((a) => a.address === settingsRef.address) : null;
-      const settings = settingsRow ? readSettingsDatum(settingsRow) : null;
+      const settings = settingsRow && settingsRef ? readSettingsDatum(settingsRow, settingsRef.utxo) : null;
       return {
         key: vault.key,
         title: vault.title,

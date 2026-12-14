@@ -1,1 +1,9 @@
-{"name":"gameya-vault-demo","private":true,"type":"module","scripts":{"bundle":"node build.mjs"}}
+{
+  "name": "gameya-vault-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bundle": "node build.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}
