@@ -171,3 +171,13 @@ footer {
   display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
   padding: 16px 28px 28px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line);
 }
+
+.banner {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid #5c4620;
+  background: #201a0e;
+  color: var(--warn);
+  font-size: 13px;
+}

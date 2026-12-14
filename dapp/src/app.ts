@@ -436,27 +436,59 @@ function renderWallet() {
 /* --------------------------------------------------------------------- boot */
 
 async function load() {
-  const res = await fetch("/api/state");
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
+  const forced = new URLSearchParams(location.search).has("snapshot");
+  let body = null;
+  let live = false;
+  if (!forced) {
+    try {
+      const res = await fetch("/api/state");
+      if (res.ok) {
+        body = await res.json();
+        live = true;
+      }
+    } catch {
+      body = null;
+    }
+  }
+  if (!live) {
+    try {
+      const res = await fetch("/snapshot.json");
+      if (res.ok) body = await res.json();
+    } catch {
+      body = null;
+    }
+  }
+  if (!body) {
     $("stateCard").innerHTML = "";
     $("stateCard").appendChild(el("h2", undefined, "State unavailable"));
     $("stateCard").appendChild(
       el(
         "p",
         "muted",
-        body.message ?? "The chain data could not be verified just now. Nothing is shown rather than a stale number.",
+        "The chain could not be read just now, and no snapshot is available. Nothing is shown rather than a stale number.",
       ),
     );
     $("tip").textContent = "chain read failed";
     return;
   }
-  data = await res.json();
-  $("tip").textContent = `tip block ${data.tip.block.toLocaleString("en-US")}`;
+  data = body;
+  $("tip").textContent = live
+    ? `tip block ${data.tip.block.toLocaleString("en-US")}`
+    : `snapshot · block ${data.tip.block.toLocaleString("en-US")}`;
   $("network").textContent = data.network;
-  $("observed").textContent = `state read at ${new Date(data.observedAt).toISOString().replace("T", " ").slice(0, 19)} UTC`;
-  const keep = current?.key;
-  current = data.vaults.find((v: any) => v.key === keep) ?? data.vaults[0];
+  const stamp = new Date(data.observedAt).toISOString().replace("T", " ").slice(0, 19);
+  $("observed").textContent = live ? `live read at ${stamp} UTC` : `snapshot captured at ${stamp} UTC`;
+  const banner = $("banner");
+  if (live) {
+    banner.hidden = true;
+  } else {
+    banner.hidden = false;
+    banner.textContent =
+      `Live chain read unavailable just now. What you see is a snapshot captured at block ${data.tip.block.toLocaleString("en-US")} (${stamp} UTC). ` +
+      "Every transaction and balance in it is real; the balance is as of that block, not now.";
+  }
+  const keep = current ? current.key : null;
+  current = data.vaults.find((v) => v.key === keep) ?? data.vaults[0];
   renderAll();
 }
 
