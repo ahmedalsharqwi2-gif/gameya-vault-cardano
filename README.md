@@ -376,3 +376,25 @@ The active network is controlled by a single variable, `CARDANO_NETWORK` in [`.e
 CARDANO_NETWORK=preprod
 ```
 To target a different network, edit that one line to `preview`, `preprod`, or `mainnet` and re-run your component's `just` task. Public networks also require a [Demeter](https://demeter.run) API key for that network (`DEMETER_API_KEY`) — set it alongside `CARDANO_NETWORK` in `.env`.
+
+## A fix for the expiring payout — written, tested, not deployed (14 December 2026)
+
+The `abort-fix` branch changes one thing in `circle_s1`: **a payout no longer
+expires.** The window still opens at `start + r*P` and the validity range is
+still no wider than one period, but the closing bound is gone. It was not
+protecting anything: a payout already requires every member to have paid
+through the round, so all the closing time did was let anyone stop a fully
+funded round from paying by waiting, and then ask the members to abort. Abort
+keeps its own closing bound and still needs the members' signatures.
+
+`aiken check` on that branch reports **71 checks, 0 errors, 4 warnings**: the
+refusal `fail_payout_after_the_window_closes` becomes
+`payout_after_the_old_window_closes_still_pays`, and a new
+`fail_payout_a_year_late_with_a_range_wider_than_a_period` keeps the range rule
+honest.
+
+**This is not on the chain.** The deployed circles above still run the validator
+at `9fb39cd`, and the expiring payout is still their rule. Shipping the fix
+means a new parameterised contract, a new circle and new Preprod evidence, which
+needs a funded Preprod wallet this repository does not have. Until that happens,
+the limit above stands as written.

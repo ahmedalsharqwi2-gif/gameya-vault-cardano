@@ -234,16 +234,21 @@ fn pays_only(
   }
 }
 
-/// The round's payout window: opens at start + r*P, closes at
-/// start + (r+1)*P + G, and the validity range is no wider than one period.
+/// The round's payout window: it opens at start + r*P and it does not close.
+///
+/// A payout already requires every member to have paid through the round, so
+/// the only thing a closing time added was a way to stop a fully funded round
+/// from paying: anyone could wait the window out and then ask the members to
+/// abort. The opening bound still stops a round being paid before it opens, and
+/// the range is still no wider than one period so the bounds stay meaningful.
+/// Abort keeps its own closing bound, below, and still needs the members'
+/// signatures.
 fn in_window(self: Transaction, state: CircleState, round: Int) -> Bool {
   expect Finite(lower) = self.validity_range.lower_bound.bound_type
   expect Finite(upper) = self.validity_range.upper_bound.bound_type
   let open = state.start_ms + round * state.period_ms
-  let close = state.start_ms + (round + 1) * state.period_ms + state.grace_ms
   and {
     lower >= open,
-    upper <= close,
     upper - lower <= state.period_ms,
   }
 }
@@ -592,7 +597,10 @@ test fail_payout_before_the_window_opens() fail {
   )
 }
 
-test fail_payout_after_the_window_closes() fail {
+test payout_after_the_old_window_closes_still_pays() {
+  // The griefing case: everyone paid, the round's window lapsed, and the pot is
+  // still owed. A payout after that point must go through, so nobody can force
+  // the members into an abort by simply waiting.
   let s = active(0)
   let wallet_lovelace = 5_000_000 + pot
   run(
@@ -605,6 +613,24 @@ test fail_payout_after_the_window_closes() fail {
       pay(alice, pot),
     ],
     range(start + period + grace + 1, start + 2 * period + grace + 1),
+  )
+}
+
+test fail_payout_a_year_late_with_a_range_wider_than_a_period() fail {
+  // Late is allowed; an unbounded validity range is not, because the window is
+  // still a window in time.
+  let s = active(0)
+  let wallet_lovelace = 5_000_000 + pot
+  run(
+    Payout { round: 0 },
+    s,
+    [0, 0, 0],
+    wallet_lovelace,
+    [
+      wallet_out(CircleState { ..s, round: 1 }, [0, 0, 0], wallet_lovelace - pot),
+      pay(alice, pot),
+    ],
+    range(start + period + grace + 1, start + 3 * period + grace + 1),
   )
 }
 
