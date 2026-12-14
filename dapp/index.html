@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Gameya Vault — a rotating savings circle on Cardano Preprod</title>
+    <meta name="description" content="A جمعية (gameya) on Cardano: every contribution, every payout and every refusal is enforced by the chain. Live on Preprod." />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <div class="mark">GV</div>
+        <div>
+          <h1>Gameya Vault</h1>
+          <p class="tag">جمعية on Cardano — a rotating savings circle where the pot is real and the rules are enforced by the chain.</p>
+        </div>
+      </div>
+      <div class="chain">
+        <span class="pill" id="network">Cardano Preprod</span>
+        <span class="pill ghost" id="tip">reading the chain…</span>
+        <a class="pill ghost" href="https://github.com/ahmedalsharqwi2-gif/gameya-vault-cardano" target="_blank" rel="noreferrer">source ↗</a>
+      </div>
+    </header>
+
+    <main>
+      <section class="tabs" id="tabs" aria-label="circles on chain"></section>
+
+      <section class="grid">
+        <article class="card state" id="stateCard">
+          <p class="muted">Reading the chain…</p>
+        </article>
+
+        <aside class="card act" id="actCard">
+          <h2>Do it yourself</h2>
+          <p class="muted">Connect a Cardano wallet on Preprod and this panel builds the real transaction for this circle: your instalment, your claim, the round's payout.</p>
+          <div id="walletBox"></div>
+        </aside>
+      </section>
+
+      <section class="card replay">
+        <div class="replayHead">
+          <div>
+            <h2>What actually happened on chain</h2>
+            <p class="muted" id="replayHint">Every step below is a confirmed Preprod transaction. Play it to watch the circle move.</p>
+          </div>
+          <div class="controls">
+            <button id="play" class="primary">▶ Play the cycle</button>
+            <button id="step">Step</button>
+            <button id="reset" class="ghost">Reset</button>
+          </div>
+        </div>
+        <div class="narrator" id="narrator">Pick a circle, then play its cycle.</div>
+        <div class="bar"><div class="barFill" id="barFill"></div></div>
+        <div class="timeline" id="timeline"></div>
+      </section>
+
+      <section class="notes">
+        <article>
+          <h3>No administrator, no owner key</h3>
+          <p>The circle has no admin key and no upgrade path. The M-of-N threshold comes from a Settings UTxO the wallet reads; in these deployments that instance is authorized by the admin script, so changing the threshold takes every member's signature.</p>
+        </article>
+        <article>
+          <h3>One attack is not prevented, and it is named</h3>
+          <p>Anyone can let a round's window lapse and abort: the members then claim their contributions back instead of the scheduled payout arriving. It is a deliberate trade — an abort moves no value — and it is why the two-member circle above stopped at round 1 instead of paying it. The app shows the window's state before you act, and the README lists this limit next to the rest.</p>
+        </article>
+        <article>
+          <h3>What this page will not do</h3>
+          <p>It never shows a state it could not verify: if the chain read fails the page says so instead of showing a stale number. It never touches mainnet. And it never asks for a seed phrase — a wallet extension signs, this page only builds.</p>
+        </article>
+      </section>
+    </main>
+
+    <footer>
+      <span>Cardano DevEx Hackathon · built with cardano-init and the ContractsLibrary</span>
+      <span id="observed"></span>
+    </footer>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
