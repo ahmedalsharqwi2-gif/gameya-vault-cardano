@@ -37,6 +37,14 @@ const ada = (lovelace: string | number | bigint) => {
 const short = (hash: string, head = 8, tail = 6) => (hash ? `${hash.slice(0, head)}…${hash.slice(-tail)}` : "");
 const stamp = (ms: number) => new Date(ms).toISOString().replace("T", " ").slice(0, 16) + " UTC";
 
+function tabStatus(v: any) {
+  if (!v.state) return v.closed ? "Closed" : "—";
+  if (v.state.status !== "Active") return v.state.status;
+  const w = windowFor(v);
+  if (v.state.round >= v.members.length) return "Complete";
+  return w && w.closed ? "Active · window lapsed" : "Active";
+}
+
 function windowFor(v: any) {
   const s = v.state;
   if (!s) return null;
@@ -56,7 +64,7 @@ function renderTabs() {
   const box = $("tabs");
   box.innerHTML = "";
   for (const vault of data.vaults) {
-    const status = vault.state?.status ?? (vault.closed ? "Closed" : "—");
+    const status = tabStatus(vault);
     const button = el("button", `tab${vault.key === current.key ? " active" : ""}`) as HTMLButtonElement;
     button.innerHTML = `<strong>${vault.title}</strong><span>${vault.members.length || ""} members · ${status}</span>`;
     button.onclick = () => {
@@ -157,6 +165,18 @@ function renderState() {
     card.appendChild(win);
   }
 
+  const last = v.timeline[v.timeline.length - 1];
+  if (last) {
+    const when = new Date(last.time * 1000).toISOString().replace("T", " ").slice(0, 16);
+    card.appendChild(
+      el(
+        "p",
+        "muted",
+        `Last transaction in this circle: block ${last.block.toLocaleString("en-US")}, confirmed ${when} UTC.`,
+      ),
+    );
+  }
+
   const links = el("div", "window");
   links.innerHTML =
     `vault address <span class="addr">${v.address}</span><br />` +
@@ -167,7 +187,7 @@ function renderState() {
       6,
     )}</span><br />` +
     (v.threshold
-      ? `Settings threshold: <b>${v.threshold} of ${v.settingsMembers?.length ?? "?"}</b> signatures`
+      ? `Settings threshold: <b>${v.threshold} of ${v.settingsMembers?.length ?? v.members.length}</b> signatures, read from the Settings UTxO ${v.settingsUtxo ? `<span class="addr">${v.settingsUtxo}</span>` : ""}`
       : "Settings threshold: not read for this circle") +
     ` · <a href="${EXPLORER}/address/${v.address}" target="_blank" rel="noreferrer">address on the explorer ↗</a>`;
   card.appendChild(links);

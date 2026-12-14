@@ -111,11 +111,15 @@ async function query(path, payload, apiKey) {
   return data;
 }
 
-async function txInfo(hashes, apiKey) {
+async function txInfo(hashes, apiKey, withInputs = false) {
   const out = new Map();
   for (let i = 0; i < hashes.length; i += 6) {
     const chunk = hashes.slice(i, i + 6);
-    const rows = await query("tx_info", { _tx_hashes: chunk, _inputs: false, _metadata: false, _scripts: false }, apiKey);
+    const rows = await query(
+      "tx_info",
+      { _tx_hashes: chunk, _inputs: withInputs, _metadata: false, _scripts: false },
+      apiKey,
+    );
     for (const row of rows) out.set(row.tx_hash, row);
   }
   return out;
@@ -158,24 +162,37 @@ function decodeCircle(datum, s1, s2) {
   return { state, counters };
 }
 
-function readSettings(settingsRow) {
-  const [utxo] = nftUtxo(settingsRow, LIVE_SETTINGS_POLICY, SETTINGS_TOKEN);
+/**
+ * The M-of-N config a circle's wallet reads. Every payout, abort and claim names
+ * the Settings UTxO as a reference input, so the circle's own transactions carry
+ * the answer: the reference input that is not the vault itself and that has an
+ * inline datum is the Settings instance.
+ */
+function settingsReference(vault, probeTxs) {
+  for (const hash of vault.steps
+    .filter((x) => ["payout", "claim", "abort"].includes(x.kind))
+    .map((x) => x.hash)) {
+    const tx = probeTxs.get(hash);
+    for (const ref of tx?.reference_inputs ?? []) {
+      const address = ref.payment_addr?.bech32;
+      if (!address || address === vault.address) continue;
+      return { address, utxo: `${ref.tx_hash}#${ref.tx_index}` };
+    }
+  }
+  return null;
+}
+
+/** `WalletConfig { members, threshold }` as the Settings UTxO carries it. */
+function readSettingsDatum(addressRow, fallbackUtxo) {
+  const [utxo] = addressRow?.utxo_set ?? [];
   if (!utxo) return null;
   const current = utxo.inline_datum?.value?.fields?.[0]?.fields;
   const threshold = current?.[1]?.int;
   const members = current?.[0]?.list?.map((x) => x.bytes);
-  if (!int(threshold) || !Array.isArray(members)) return null;
+  if (!int(threshold) || !Array.isArray(members) || threshold < 1) return null;
   return { threshold, members, utxo: `${utxo.tx_hash}#${utxo.tx_index}` };
 }
 
-/**
- * Turn the curated step list into the page's timeline. A step is verified three
- * ways: the transaction exists (the indexer knows it), it touched this circle
- * (address history), and the vault's balance after it is read from its own
- * output. A step the indexer has no details for keeps its block and time from
- * the address history, and its balance is derived from its neighbours and
- * flagged, never invented.
- */
 function buildTimeline(vault, details, history, members) {
   const rows = vault.steps.map((step) => {
     const tx = details.get(step.hash);
@@ -238,12 +255,29 @@ export default async function handler(req, res) {
     const addresses = [...VAULTS.map((v) => v.address), ...VAULTS.map((v) => v.settingsAddress).filter(Boolean)];
     const hashes = [...new Set(VAULTS.flatMap((v) => v.steps.map((s) => s.hash)))];
 
+    const probeHashes = [
+      ...new Set(
+        VAULTS.flatMap((v) =>
+          v.steps.filter((s) => ["payout", "claim", "abort"].includes(s.kind)).map((s) => s.hash),
+        ),
+      ),
+    ];
+
     const [addressRows, details, tips, ...histories] = await Promise.all([
       query("address_info", { _addresses: addresses }, apiKey),
       txInfo(hashes, apiKey),
       query("tip", undefined, apiKey),
       ...VAULTS.map((v) => query("address_txs", { _addresses: [v.address] }, apiKey)),
     ]);
+    const probeTxs = await txInfo(probeHashes, apiKey, true);
+    // The circle's own payout names the Settings UTxO as a reference input; read
+    // that address, then read its datum, so the threshold on the page is the one
+    // the contract actually enforces.
+    const settingsRefs = VAULTS.map((vault) => settingsReference(vault, probeTxs));
+    const settingsAddresses = [...new Set(settingsRefs.map((r) => r?.address).filter(Boolean))];
+    const settingsRows = settingsAddresses.length
+      ? await query("address_info", { _addresses: settingsAddresses }, apiKey)
+      : [];
 
     const tip = tips[0];
     if (!int(tip?.block_no) || !int(tip?.block_time) || !int(tip?.abs_slot)) throw new Error("tip shape");
@@ -251,7 +285,6 @@ export default async function handler(req, res) {
     const vaults = await Promise.all(VAULTS.map(async (vault, index) => {
       const history = new Map((histories[index] ?? []).map((row) => [row.tx_hash, row]));
       const row = addressRows.find((a) => a.address === vault.address);
-      const settingsRow = vault.settingsAddress ? addressRows.find((a) => a.address === vault.settingsAddress) : null;
       const live = nftUtxo(row, vault.policy, GAMEYA);
       if (live.length > 1) throw new Error("more than one live vault output");
       const utxo = live[0] ?? null;
@@ -288,7 +321,9 @@ export default async function handler(req, res) {
       }
       const members = state ? state.order : [];
       const timeline = buildTimeline(vault, details, history, members);
-      const settings = settingsRow ? readSettings(settingsRow) : null;
+      const settingsRef = settingsRefs[index];
+      const settingsRow = settingsRef ? settingsRows.find((a) => a.address === settingsRef.address) : null;
+      const settings = settingsRow ? readSettingsDatum(settingsRow) : null;
       return {
         key: vault.key,
         title: vault.title,
@@ -298,7 +333,7 @@ export default async function handler(req, res) {
         policy: vault.policy,
         scripts: { s1: vault.s1, s2: vault.s2, s3: vault.s3 },
         minAda: vault.minAda,
-        settingsAddress: vault.settingsAddress,
+        settingsAddress: settings?.address ?? vault.settingsAddress,
         closed: utxo === null,
         utxo: utxo ? { txHash: utxo.tx_hash, index: utxo.tx_index, lovelace: utxo.value } : null,
         state,

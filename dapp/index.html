@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Gameya Vault — a rotating savings circle on Cardano Preprod</title>
     <meta name="description" content="A جمعية (gameya) on Cardano: every contribution, every payout and every refusal is enforced by the chain. Live on Preprod." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@500;600&display=swap" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
@@ -13,7 +16,7 @@
         <div class="mark">GV</div>
         <div>
           <h1>Gameya Vault</h1>
-          <p class="tag">جمعية on Cardano — a rotating savings circle where the pot is real and the rules are enforced by the chain.</p>
+          <p class="tag"><span class="ar" lang="ar" dir="rtl">جمعية</span> on Cardano — a rotating savings circle where the pot is real and the rules are enforced by the chain.</p>
         </div>
       </div>
       <div class="chain">
@@ -36,6 +39,15 @@
           <h2>Do it yourself</h2>
           <p class="muted">Connect a Cardano wallet on Preprod and this panel builds the real transaction for this circle: your instalment, your claim, the round's payout.</p>
           <div id="walletBox"></div>
+          <div class="howit" id="howit">
+            <h3>How a circle works</h3>
+            <ol>
+              <li><b>Create.</b> Members, instalment, round length. Every member signs the creation.</li>
+              <li><b>Pay.</b> Each member pays one instalment per round from their own wallet, and only their own counter moves.</li>
+              <li><b>Take the pot.</b> The round's pot goes to the member whose turn it is, exactly and only if everyone has paid.</li>
+              <li><b>If it stalls.</b> A round that is not fully paid can be aborted after its window, and each member claims their own contributions back.</li>
+            </ol>
+          </div>
         </aside>
       </section>
 

@@ -46,6 +46,15 @@ may rate-limit.
 - Creating a circle needs every member's signature: the admin script checks them
   before it reads anything.
 
+## The threshold is read, not assumed
+
+Every payout, abort and claim names the Settings UTxO as a reference input, so
+the circle's own transactions carry the M-of-N figure. `api/state.js` finds that
+reference input, reads the address, and reads the datum: the page prints the
+threshold and the member count from the chain, with the UTxO it came from. The
+three-member circle's instance is **1 of 3**; both two-member instances are
+**2 of 2**.
+
 ## What has not been proven
 
 No transaction has been *submitted* from this page. Every path that spends money

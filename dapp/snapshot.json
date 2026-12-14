@@ -1,11 +1,11 @@
 {
   "network": "Cardano Preprod",
   "networkId": 0,
-  "observedAt": "2026-12-14T01:54:40.571Z",
+  "observedAt": "2026-12-14T02:34:28.106Z",
   "tip": {
-    "block": 5526536,
-    "time": 1797213272,
-    "slot": 141530072
+    "block": 5526638,
+    "time": 1797215634,
+    "slot": 141532434
   },
   "vaults": [
     {
@@ -66,9 +66,13 @@
           "counter": 2
         }
       ],
-      "threshold": null,
-      "settingsMembers": null,
-      "settingsUtxo": null,
+      "threshold": 1,
+      "settingsMembers": [
+        "d76adf1973054636f33386c978438c9c82e1d58f393d0851a78375ac",
+        "1d5b2169a710f82a2ef40c3251dedb9af5d56fa2d613892d41271be1",
+        "254aa5325e2d085ba4916662e55d8be7ff9fb204e6df07559f911a28"
+      ],
+      "settingsUtxo": "168f3b1404b1eb3e26632291c2d803fbde0352d03f3f4d94e92539f752585c04#0",
       "timeline": [
         {
           "label": "Reference scripts published",
@@ -520,9 +524,12 @@
           "counter": 0
         }
       ],
-      "threshold": null,
-      "settingsMembers": null,
-      "settingsUtxo": null,
+      "threshold": 2,
+      "settingsMembers": [
+        "d76adf1973054636f33386c978438c9c82e1d58f393d0851a78375ac",
+        "301efae0c1796e727abddec397f957831fd5dfe3691f18a7538383a9"
+      ],
+      "settingsUtxo": "7735dbf2acf61ef5220ba23891f80e90f07c535f3522d7350df86b0f333659aa#0",
       "timeline": [
         {
           "label": "Admin credential registered",

@@ -181,3 +181,18 @@ footer {
   color: var(--warn);
   font-size: 13px;
 }
+
+.ar {
+  font-family: "Noto Naskh Arabic", "Noto Sans Arabic", "Amiri", "Geeza Pro", "Segoe UI", Tahoma, sans-serif;
+  font-size: 16px;
+  font-weight: 500;
+  padding: 0 2px;
+}
+
+.card.act { position: sticky; top: 16px; }
+
+.howit { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+.howit h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .7px; color: var(--muted); margin: 0 0 8px; font-weight: 500; }
+.howit ol { margin: 0; padding-left: 18px; }
+.howit li { font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+.howit b { color: var(--ink); font-weight: 550; }
